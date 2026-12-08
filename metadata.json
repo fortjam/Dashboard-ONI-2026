@@ -1,0 +1,8 @@
+{
+  "name": "ONI Dashboard 2026 — Office National d\u0027Identification",
+  "description": "Tableau de bord interactif en temps réel de l\u0027Office National d\u0027Identification (ONI) pour le suivi des inscriptions biométriques, livraisons de cartes et localisation des bureaux.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

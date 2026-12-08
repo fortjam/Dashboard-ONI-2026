@@ -1,0 +1,112 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --oni-navy: #000863;
+    --oni-navy-deep: #000547;
+    --oni-navy-mid: #0a1875;
+    --oni-orange: #f37321;
+    --oni-orange-hover: #df6112;
+    --oni-blue: #1e73e8;
+    --oni-peach: #fad9c1;
+    --oni-gray: #ededed;
+    --oni-primary: #000863;
+    --oni-sidebar-bg: #060d42;
+    --oni-accent: #f37321;
+    --oni-canvas-bg: #f5f7fb;
+    --oni-card-radius: 12px;
+    --oni-font-body: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  }
+
+  body {
+    font-family: var(--oni-font-body);
+    background-color: var(--oni-canvas-bg);
+    color: var(--oni-primary);
+  }
+
+  h1,
+  h2,
+  h3,
+  .font-display {
+    font-family: "Outfit", system-ui, -apple-system, sans-serif;
+  }
+
+  .font-tabular {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .font-mono-num {
+    font-family: "JetBrains Mono", monospace;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.oni-theme-canvas {
+  background-color: var(--oni-canvas-bg);
+  color: var(--oni-primary);
+  font-family: var(--oni-font-body);
+}
+
+.oni-theme-sidebar {
+  background-color: var(--oni-sidebar-bg);
+}
+
+.oni-theme-card {
+  border-radius: var(--oni-card-radius);
+}
+
+.oni-theme-accent-bg {
+  background-color: var(--oni-accent);
+}
+
+.oni-theme-primary-bg {
+  background-color: var(--oni-primary);
+}
+
+.oni-theme-primary-text {
+  color: var(--oni-primary);
+}
+
+/* Navy gradient matching ONI KPI tiles */
+.oni-kpi-gradient {
+  background: linear-gradient(135deg, var(--oni-primary) 0%, #000654 55%, #000338 100%);
+}
+
+/* Custom sleek scrollbars for ONI panels */
+.oni-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.oni-scroll::-webkit-scrollbar-track {
+  background: rgba(0, 8, 99, 0.06);
+  border-radius: 4px;
+}
+
+.oni-scroll::-webkit-scrollbar-thumb {
+  background: rgba(0, 8, 99, 0.35);
+  border-radius: 4px;
+}
+
+.oni-scroll-dark::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.oni-scroll-dark::-webkit-scrollbar-track {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+}
+
+.oni-scroll-dark::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.35);
+  border-radius: 4px;
+}
+
+/* Google Maps InfoWindow typography and container polish */
+.gm-style .gm-style-iw-c {
+  border-radius: 12px !important;
+  font-family: var(--oni-font-body) !important;
+  box-shadow: 0 10px 25px -5px rgba(0, 8, 99, 0.18), 0 4px 10px -4px rgba(0, 8, 99, 0.12) !important;
+}
+
