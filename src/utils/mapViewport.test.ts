@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   buildOverviewGeoPoints,
   computeMapCameraPlan,
+  computeOfflineGeoViewport,
   HAITI_CENTER,
+  resolveInitialMapMode,
   WORLD_CENTER,
   type GeoMapPoint,
 } from './mapViewport';
@@ -169,3 +171,57 @@ test('manual Haiti scope returns Haiti center when no territory filter is active
   assert.equal(plan.zoom, 8);
   assert.deepEqual(plan.center, HAITI_CENTER);
 });
+
+test('resolveInitialMapMode respects saved offline preference and browser connectivity', () => {
+  assert.equal(resolveInitialMapMode('offline', true), 'offline');
+  assert.equal(resolveInitialMapMode('online', true), 'online');
+  assert.equal(resolveInitialMapMode('online', false), 'offline');
+  assert.equal(resolveInitialMapMode(null, true), 'online');
+  assert.equal(resolveInitialMapMode(null, false), 'offline');
+});
+
+test('computeOfflineGeoViewport selects Haiti GeoJSON for domestic scopes and World GeoJSON for global/diaspora', () => {
+  const worldPlan = computeMapCameraPlan({ points: SAMPLE_COMMUNES, defaultScope: 'world' });
+  const worldVp = computeOfflineGeoViewport(worldPlan, 'world', SAMPLE_COMMUNES, []);
+  assert.equal(worldVp.mapName, 'oni-world');
+
+  const haitiPlan = computeMapCameraPlan({
+    points: SAMPLE_COMMUNES,
+    manualScope: 'haiti',
+    defaultScope: 'world',
+  });
+  const haitiVp = computeOfflineGeoViewport(haitiPlan, 'haiti', SAMPLE_COMMUNES, []);
+  assert.equal(haitiVp.mapName, 'oni-haiti');
+
+  const diasporaPlan = computeMapCameraPlan({
+    points: SAMPLE_COMMUNES.filter((p) => p.departementCode === 'AMERIQUE'),
+    selectedDepts: ['AMERIQUE'],
+  });
+  const diasporaVp = computeOfflineGeoViewport(
+    diasporaPlan,
+    'world',
+    SAMPLE_COMMUNES,
+    ['AMERIQUE']
+  );
+  assert.equal(diasporaVp.mapName, 'oni-world');
+  assert.ok(diasporaVp.zoom >= 5);
+
+  // Focusing a Haiti bureau inside a mixed dataset (domestic + diaspora) should still zoom into oni-haiti
+  const mixedBureaus = SAMPLE_BUREAUS.map((b) => ({
+    id: `bureau:${b.code}`,
+    kind: 'bureau' as const,
+    name: b.name,
+    departementCode: b.departementCode,
+    communeName: b.communeName,
+    value: [b.longitude, b.latitude, b.todayInscriptions] as [number, number, number],
+    color: '#16A34A',
+  }));
+  const papBureauPlan = computeMapCameraPlan({
+    points: mixedBureaus,
+    focusedPointId: 'bureau:ONI-OUE-01',
+  });
+  const papBureauVp = computeOfflineGeoViewport(papBureauPlan, 'world', mixedBureaus, []);
+  assert.equal(papBureauVp.mapName, 'oni-haiti');
+  assert.ok(papBureauVp.zoom >= 4);
+});
+

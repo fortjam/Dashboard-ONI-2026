@@ -306,3 +306,99 @@ export function computeMapCameraPlan({
     focusLabel: 'Monde',
   };
 }
+
+export type MapConnectivityMode = 'online' | 'offline';
+export const MAP_CONNECTIVITY_STORAGE_KEY = 'oni_map_connectivity_mode';
+
+export function resolveInitialMapMode(
+  savedMode: string | null | undefined,
+  isBrowserOnline: boolean
+): MapConnectivityMode {
+  if (savedMode === 'offline') return 'offline';
+  if (savedMode === 'online') return isBrowserOnline ? 'online' : 'offline';
+  return isBrowserOnline ? 'online' : 'offline';
+}
+
+export interface OfflineGeoViewport {
+  mapName: 'oni-world' | 'oni-haiti';
+  center: [number, number];
+  zoom: number;
+}
+
+export function isPointInHaitiBounds(lat: number, lng: number): boolean {
+  return lat >= 17.9 && lat <= 20.2 && lng >= -74.6 && lng <= -71.5;
+}
+
+export function computeOfflineGeoViewport(
+  cameraPlan: MapCameraPlan,
+  effectiveScope: 'world' | 'haiti',
+  points: GeoMapPoint[],
+  selectedDepts: string[] = []
+): OfflineGeoViewport {
+  const hasDiasporaSelection = selectedDepts.some((d) => DIASPORA_DEPTS.has(d));
+  const hasDomesticDeptSelection = selectedDepts.some((d) => !DIASPORA_DEPTS.has(d));
+  const onlyDomesticPoints =
+    points.length > 0 && points.every((p) => !DIASPORA_DEPTS.has(p.departementCode));
+  const focusInsideHaiti =
+    (cameraPlan.mode === 'point' || cameraPlan.mode === 'bounds') &&
+    isPointInHaitiBounds(cameraPlan.center.lat, cameraPlan.center.lng);
+
+  const useHaitiMap =
+    cameraPlan.mode === 'haiti' ||
+    focusInsideHaiti ||
+    (!hasDiasporaSelection &&
+      (effectiveScope === 'haiti' || onlyDomesticPoints || hasDomesticDeptSelection));
+
+  const mapName: 'oni-world' | 'oni-haiti' = useHaitiMap ? 'oni-haiti' : 'oni-world';
+
+  if (cameraPlan.mode === 'world') {
+    return {
+      mapName: 'oni-world',
+      center: [-30, 20],
+      zoom: 1.2,
+    };
+  }
+
+  if (cameraPlan.mode === 'haiti') {
+    return {
+      mapName: 'oni-haiti',
+      center: [HAITI_CENTER.lng, HAITI_CENTER.lat],
+      zoom: 1.08,
+    };
+  }
+
+  if (cameraPlan.mode === 'bounds' && cameraPlan.bounds) {
+    const lngSpan = Math.max(0.08, cameraPlan.bounds.east - cameraPlan.bounds.west);
+    const latSpan = Math.max(0.08, cameraPlan.bounds.north - cameraPlan.bounds.south);
+    if (mapName === 'oni-haiti') {
+      const zoom = Math.max(1.15, Math.min(5.5, Math.min(2.9 / lngSpan, 2.1 / latSpan) * 0.85));
+      return {
+        mapName,
+        center: [cameraPlan.center.lng, cameraPlan.center.lat],
+        zoom: Number(zoom.toFixed(2)),
+      };
+    }
+    const zoom = Math.max(1.3, Math.min(12, Math.min(180 / lngSpan, 95 / latSpan) * 0.6));
+    return {
+      mapName,
+      center: [cameraPlan.center.lng, cameraPlan.center.lat],
+      zoom: Number(zoom.toFixed(2)),
+    };
+  }
+
+  // point mode
+  if (mapName === 'oni-haiti') {
+    return {
+      mapName,
+      center: [cameraPlan.center.lng, cameraPlan.center.lat],
+      zoom: cameraPlan.zoom >= 14 ? 4.8 : 3.0,
+    };
+  }
+
+  return {
+    mapName,
+    center: [cameraPlan.center.lng, cameraPlan.center.lat],
+    zoom: cameraPlan.zoom >= 14 ? 12 : 5.5,
+  };
+}
+

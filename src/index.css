@@ -103,10 +103,33 @@
   border-radius: 4px;
 }
 
-/* Google Maps InfoWindow typography and container polish */
-.gm-style .gm-style-iw-c {
-  border-radius: 12px !important;
-  font-family: var(--oni-font-body) !important;
-  box-shadow: 0 10px 25px -5px rgba(0, 8, 99, 0.18), 0 4px 10px -4px rgba(0, 8, 99, 0.12) !important;
+/* Leaflet safeguards against Tailwind v4 img preflight & z-index layering */
+.leaflet-container {
+  font-family: var(--oni-font-body);
+  z-index: 0;
+  background-color: #e8eef6;
+}
+
+.leaflet-pane img,
+.leaflet-tile,
+.leaflet-marker-icon,
+.leaflet-marker-shadow {
+  max-width: none !important;
+  max-height: none !important;
+}
+
+.oni-leaflet-div-icon {
+  background: transparent;
+  border: none;
+}
+
+.oni-leaflet-popup .leaflet-popup-content-wrapper {
+  border-radius: 12px;
+  box-shadow: 0 10px 25px -5px rgba(0, 8, 99, 0.18), 0 4px 10px -4px rgba(0, 8, 99, 0.12);
+  padding: 2px;
+}
+
+.oni-leaflet-popup .leaflet-popup-content {
+  margin: 10px 12px;
 }
 

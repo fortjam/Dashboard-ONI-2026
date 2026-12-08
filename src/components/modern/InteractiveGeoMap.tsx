@@ -1,47 +1,32 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AdvancedMarker,
-  APILoadingStatus,
-  InfoWindow,
-  Map as GoogleMap,
-  useAdvancedMarkerRef,
-  useApiLoadingStatus,
-  useMap,
-} from '@vis.gl/react-google-maps';
-import { Building2, Globe2, Layers, LocateFixed, MapPin, ZoomIn } from 'lucide-react';
-import { formatIntegerCount } from '../../utils/oniMetrics';
+  AlertTriangle,
+  Globe2,
+  HardDrive,
+  Layers,
+  LocateFixed,
+  MapPin,
+  Wifi,
+  WifiOff,
+  ZoomIn,
+} from 'lucide-react';
 import {
   computeMapCameraPlan,
   DIASPORA_DEPTS,
-  HAITI_CENTER,
-  WORLD_CENTER,
+  MAP_CONNECTIVITY_STORAGE_KEY,
+  resolveInitialMapMode,
   type GeoMapPoint,
   type MapCameraPlan,
+  type MapConnectivityMode,
 } from '../../utils/mapViewport';
+import {
+  ONLINE_BASEMAPS,
+  OnlineLeafletMap,
+  type BasemapId,
+} from './OnlineLeafletMap';
+import { OfflineVectorMap } from './OfflineVectorMap';
 
 export type { GeoMapPoint };
-
-type BasemapId = 'street' | 'topo' | 'satellite';
-
-const BASEMAPS: Record<
-  BasemapId,
-  { label: string; mapTypeId: 'roadmap' | 'terrain' | 'satellite' }
-> = {
-  street: {
-    label: 'Plan',
-    mapTypeId: 'roadmap',
-  },
-  topo: {
-    label: 'Relief',
-    mapTypeId: 'terrain',
-  },
-  satellite: {
-    label: 'Satellite',
-    mapTypeId: 'satellite',
-  },
-};
-
-const HAS_MAPS_API_KEY = Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY);
 
 interface InteractiveGeoMapProps {
   points: GeoMapPoint[];
@@ -58,244 +43,17 @@ interface InteractiveGeoMapProps {
   footerContent?: React.ReactNode;
 }
 
-function getPointKey(point: GeoMapPoint): string {
-  return point.id ?? `${point.kind ?? 'commune'}:${point.departementCode}:${point.name}`;
-}
-
-function computePinScale(count: number): number {
-  if (count <= 0) return 0.9;
-  return Math.max(0.75, Math.min(1.22, 0.72 + Math.sqrt(count / 250000) * 0.42));
-}
-
-function sanitizeColor(raw: string | undefined): string {
-  if (raw && /^#[0-9a-fA-F]{3,8}$/.test(raw.trim())) {
-    return raw.trim();
+function readInitialConnectivityMode(): MapConnectivityMode {
+  if (typeof window === 'undefined') return 'online';
+  let saved: string | null = null;
+  try {
+    saved = window.localStorage.getItem(MAP_CONNECTIVITY_STORAGE_KEY);
+  } catch {
+    saved = null;
   }
-  return '#1E73E8';
-}
-
-interface MapCameraControllerProps {
-  cameraPlan: MapCameraPlan;
-  planSignature: string;
-  onZoomSync: (zoom: number) => void;
-}
-
-function MapCameraController({
-  cameraPlan,
-  planSignature,
-  onZoomSync,
-}: MapCameraControllerProps) {
-  const map = useMap();
-  const planRef = useRef(cameraPlan);
-  const onZoomSyncRef = useRef(onZoomSync);
-
-  useEffect(() => {
-    planRef.current = cameraPlan;
-  }, [cameraPlan]);
-
-  useEffect(() => {
-    onZoomSyncRef.current = onZoomSync;
-  }, [onZoomSync]);
-
-  useEffect(() => {
-    if (!map) return;
-    const plan = planRef.current;
-
-    if (plan.mode === 'bounds' && plan.bounds) {
-      const bounds = new google.maps.LatLngBounds(
-        { lat: plan.bounds.south, lng: plan.bounds.west },
-        { lat: plan.bounds.north, lng: plan.bounds.east }
-      );
-      const pad = plan.padding ?? 48;
-      map.fitBounds(bounds, pad);
-
-      const maxZ = plan.maxZoom ?? 12;
-      const listener = google.maps.event.addListenerOnce(map, 'bounds_changed', () => {
-        const currentZoom = map.getZoom();
-        if (typeof currentZoom === 'number' && currentZoom > maxZ) {
-          map.setZoom(maxZ);
-        }
-        const finalZoom = map.getZoom();
-        if (typeof finalZoom === 'number') {
-          onZoomSyncRef.current(finalZoom);
-        }
-      });
-
-      return () => {
-        google.maps.event.removeListener(listener);
-      };
-    }
-
-    map.setCenter(plan.center);
-    map.setZoom(plan.zoom);
-    onZoomSyncRef.current(plan.zoom);
-  }, [map, planSignature]);
-
-  return null;
-}
-
-interface OniMapMarkerProps {
-  point: GeoMapPoint;
-  pointKey: string;
-  isSelected: boolean;
-  showInfoWindow: boolean;
-  hasFilterHandler: boolean;
-  onSelect: (pointKey: string) => void;
-  onCloseInfo: () => void;
-  onFilterPoint?: (point: GeoMapPoint) => void;
-}
-
-function OniMapMarker({
-  point,
-  pointKey,
-  isSelected,
-  showInfoWindow,
-  hasFilterHandler,
-  onSelect,
-  onCloseInfo,
-  onFilterPoint,
-}: OniMapMarkerProps) {
-  const [markerRef, marker] = useAdvancedMarkerRef();
-  const isBureau = point.kind === 'bureau';
-  const safeColor = sanitizeColor(point.color);
-  const scale = computePinScale(point.value[2]);
-  const dotSize = Math.round((isSelected ? Math.min(1.36, scale * 1.2) : scale) * 18);
-  const zIndex = isSelected
-    ? 1400
-    : isBureau
-    ? 950
-    : Math.round(point.value[2] / 1000);
-
-  return (
-    <>
-      <AdvancedMarker
-        ref={markerRef}
-        position={{ lat: point.value[1], lng: point.value[0] }}
-        zIndex={zIndex}
-        anchorLeft="-50%"
-        anchorTop={isBureau ? '-100%' : '-50%'}
-        title={`${point.name}${point.communeName && isBureau ? ` — ${point.communeName}` : ''} (${point.departementCode})`}
-        onClick={() => onSelect(pointKey)}
-      >
-        {isBureau ? (
-          <div
-            className={`flex flex-col items-center transition-transform cursor-pointer ${
-              isSelected ? 'scale-110' : 'hover:scale-105'
-            }`}
-          >
-            <div
-              className="flex items-center gap-1 px-2 py-0.5 rounded-md border-2 border-white shadow-md text-white text-[10px] font-bold tracking-tight whitespace-nowrap"
-              style={{ backgroundColor: isSelected ? '#000863' : safeColor }}
-            >
-              <Building2 className="w-3 h-3 shrink-0" aria-hidden="true" />
-              <span>Bureau</span>
-            </div>
-            <div
-              className="w-2.5 h-2.5 rotate-45 -mt-1.5 border-r-2 border-b-2 border-white"
-              style={{ backgroundColor: isSelected ? '#000863' : safeColor }}
-            />
-          </div>
-        ) : (
-          <div
-            className="rounded-full shadow-md transition-transform cursor-pointer"
-            style={{
-              width: `${dotSize}px`,
-              height: `${dotSize}px`,
-              backgroundColor: safeColor,
-              border: isSelected ? '3px solid #FFFFFF' : '2px solid #060D42',
-              boxShadow: isSelected
-                ? '0 0 0 3px rgba(0, 8, 99, 0.35), 0 4px 10px rgba(0, 0, 0, 0.25)'
-                : undefined,
-            }}
-          />
-        )}
-      </AdvancedMarker>
-
-      {showInfoWindow && marker && (
-        <InfoWindow
-          anchor={marker}
-          maxWidth={245}
-          pixelOffset={[0, isBureau ? -4 : -4]}
-          onCloseClick={onCloseInfo}
-          headerContent={
-            <div className="flex items-center gap-1.5 pr-2">
-              <span
-                className={`inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
-                  isBureau ? 'bg-[#000863] text-white' : 'bg-orange-100 text-[#C2410C]'
-                }`}
-              >
-                {isBureau ? 'Bureau ONI' : 'Commune'}
-              </span>
-              <span className="text-[10px] font-semibold text-slate-500">
-                {point.departementCode}
-              </span>
-            </div>
-          }
-        >
-          <div className="text-xs text-[#000863] space-y-1.5 min-w-[185px] max-w-[225px] pb-0.5">
-            <div>
-              <div className="font-bold text-[13px] leading-tight text-[#000863]">
-                {point.name}
-              </div>
-              {isBureau && point.communeName && (
-                <div className="text-[10px] font-medium text-slate-600 mt-0.5">
-                  Commune : {point.communeName}
-                </div>
-              )}
-            </div>
-
-            {point.subtitle && (
-              <div className="text-[10px] text-slate-600 leading-snug line-clamp-2">
-                {point.subtitle}
-              </div>
-            )}
-
-            <div className="pt-1 border-t border-slate-100 space-y-0.5 font-tabular text-[11px]">
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-slate-500">
-                  {isBureau ? 'Inscrits / jour :' : 'Inscrits :'}
-                </span>
-                <span className="font-bold text-[#000863]">
-                  {formatIntegerCount(point.value[2])}
-                </span>
-              </div>
-              {typeof point.totalLivres === 'number' && (
-                <div className="flex items-center justify-between gap-3">
-                  <span className="text-slate-500">
-                    {isBureau ? 'Livrées / jour :' : 'Livrées :'}
-                  </span>
-                  <span className="font-bold text-[#15803D]">
-                    {typeof point.pourcentageLivre === 'number'
-                      ? `${formatIntegerCount(point.totalLivres)} (${point.pourcentageLivre.toFixed(1)}%)`
-                      : formatIntegerCount(point.totalLivres)}
-                  </span>
-                </div>
-              )}
-            </div>
-
-            <div className="pt-1 flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => onSelect(pointKey)}
-                className="flex-1 inline-flex items-center justify-center gap-1 py-1 px-2 rounded border border-[#000863] text-[#000863] hover:bg-slate-50 text-[10px] font-semibold transition-colors cursor-pointer"
-              >
-                Zoomer
-              </button>
-              {hasFilterHandler && onFilterPoint && (
-                <button
-                  type="button"
-                  onClick={() => onFilterPoint(point)}
-                  className="flex-1 py-1 px-2 rounded bg-[#000863] hover:bg-[#0a1875] text-white text-[10px] font-semibold transition-colors cursor-pointer"
-                >
-                  {isBureau ? 'Voir commune' : 'Filtrer zone'}
-                </button>
-              )}
-            </div>
-          </div>
-        </InfoWindow>
-      )}
-    </>
-  );
+  const isBrowserOnline =
+    typeof navigator !== 'undefined' ? navigator.onLine : true;
+  return resolveInitialMapMode(saved, isBrowserOnline);
 }
 
 export function InteractiveGeoMap({
@@ -306,19 +64,25 @@ export function InteractiveGeoMap({
   defaultScope = 'world',
   autoScopeDomestic = false,
   testId = 'interactive-geo-map',
-  ariaLabel = 'Carte interactive Google Maps',
+  ariaLabel = 'Carte interactive géographique',
   heightClass = 'h-[320px]',
   onPointClick,
   onFocusPointChange,
   footerContent,
 }: InteractiveGeoMapProps) {
-  const apiStatus = useApiLoadingStatus();
+  const [connectivityMode, setConnectivityMode] = useState<MapConnectivityMode>(
+    readInitialConnectivityMode
+  );
+  const [tileHasIssue, setTileHasIssue] = useState(false);
   const [manualScope, setManualScope] = useState<'world' | 'haiti' | null>(null);
   const [localFocusedId, setLocalFocusedId] = useState<string | null>(null);
   const [basemap, setBasemap] = useState<BasemapId>('street');
   const [resetSeq, setResetSeq] = useState(0);
-  const [liveZoom, setLiveZoom] = useState<number>(defaultScope === 'haiti' ? 8 : 2);
+  const [liveZoom, setLiveZoom] = useState<number>(
+    defaultScope === 'haiti' ? 8 : 2
+  );
 
+  const autoSwitchedToOfflineRef = useRef(false);
   const onPointClickRef = useRef(onPointClick);
   const onFocusPointChangeRef = useRef(onFocusPointChange);
 
@@ -331,10 +95,46 @@ export function InteractiveGeoMap({
   }, [onFocusPointChange]);
 
   useEffect(() => {
-    if (apiStatus === APILoadingStatus.AUTH_FAILURE) {
-      window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
-    }
-  }, [apiStatus]);
+    const handleBrowserOffline = () => {
+      setConnectivityMode((current) => {
+        if (current === 'online') {
+          autoSwitchedToOfflineRef.current = true;
+          return 'offline';
+        }
+        return current;
+      });
+      setTileHasIssue(false);
+    };
+
+    const handleBrowserOnline = () => {
+      if (autoSwitchedToOfflineRef.current) {
+        autoSwitchedToOfflineRef.current = false;
+        setConnectivityMode('online');
+        setTileHasIssue(false);
+      }
+    };
+
+    window.addEventListener('offline', handleBrowserOffline);
+    window.addEventListener('online', handleBrowserOnline);
+    return () => {
+      window.removeEventListener('offline', handleBrowserOffline);
+      window.removeEventListener('online', handleBrowserOnline);
+    };
+  }, []);
+
+  const handleSelectConnectivityMode = useCallback(
+    (nextMode: MapConnectivityMode) => {
+      autoSwitchedToOfflineRef.current = false;
+      setConnectivityMode(nextMode);
+      setTileHasIssue(false);
+      try {
+        window.localStorage.setItem(MAP_CONNECTIVITY_STORAGE_KEY, nextMode);
+      } catch {
+        // Ignore storage quota / privacy mode restrictions
+      }
+    },
+    []
+  );
 
   const selectionSignature = `${selectedDepts.join('|')}::${selectedCommunes.join('|')}`;
   useEffect(() => {
@@ -350,7 +150,9 @@ export function InteractiveGeoMap({
     points.every((p) => !DIASPORA_DEPTS.has(p.departementCode));
 
   const hasTerritoryFilter =
-    selectedDepts.length > 0 || selectedCommunes.length > 0 || Boolean(activeFocusedId);
+    selectedDepts.length > 0 ||
+    selectedCommunes.length > 0 ||
+    Boolean(activeFocusedId);
 
   const effectiveScope: 'world' | 'haiti' =
     manualScope ?? (isDomesticSelection ? 'haiti' : defaultScope);
@@ -392,8 +194,8 @@ export function InteractiveGeoMap({
     const b = cameraPlan.bounds
       ? `${cameraPlan.bounds.south.toFixed(5)},${cameraPlan.bounds.west.toFixed(5)},${cameraPlan.bounds.north.toFixed(5)},${cameraPlan.bounds.east.toFixed(5)}`
       : '';
-    return `${cameraPlan.mode}|${cameraPlan.center.lat.toFixed(5)},${cameraPlan.center.lng.toFixed(5)}|${cameraPlan.zoom}|${cameraPlan.maxZoom ?? ''}|${b}|${resetSeq}`;
-  }, [cameraPlan, resetSeq]);
+    return `${connectivityMode}|${cameraPlan.mode}|${cameraPlan.center.lat.toFixed(5)},${cameraPlan.center.lng.toFixed(5)}|${cameraPlan.zoom}|${cameraPlan.maxZoom ?? ''}|${b}|${resetSeq}`;
+  }, [connectivityMode, cameraPlan, resetSeq]);
 
   const handleFocusPoint = useCallback((pointId: string | null) => {
     setManualScope(null);
@@ -413,19 +215,16 @@ export function InteractiveGeoMap({
     setResetSeq((n) => n + 1);
   };
 
-  const initialCenter = defaultScope === 'haiti' ? HAITI_CENTER : WORLD_CENTER;
-  const initialZoom = defaultScope === 'haiti' ? 8 : 2;
-  const mapLoadError =
-    !HAS_MAPS_API_KEY ||
-    apiStatus === APILoadingStatus.FAILED ||
-    apiStatus === APILoadingStatus.AUTH_FAILURE;
-
   return (
     <div className={`flex flex-col w-full ${heightClass}`}>
-      {/* Scope & Recenter Toolbar placed cleanly above the map */}
-      <div className="mb-2 flex items-center justify-between gap-2 min-w-0">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="inline-flex items-center gap-1 bg-slate-100 border border-slate-200 rounded-lg p-0.5 shrink-0">
+      {/* Scope, Online/Offline Switcher & Recenter Toolbar */}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 min-w-0">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <div
+            className="inline-flex items-center gap-0.5 bg-slate-100 border border-slate-200 rounded-lg p-0.5 shrink-0"
+            role="group"
+            aria-label="Portée géographique"
+          >
             <button
               type="button"
               onClick={() => {
@@ -434,13 +233,14 @@ export function InteractiveGeoMap({
                 setManualScope('world');
               }}
               aria-pressed={!hasTerritoryFilter && effectiveScope === 'world'}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                manualScope === 'world' || (!hasTerritoryFilter && effectiveScope === 'world')
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                manualScope === 'world' ||
+                (!hasTerritoryFilter && effectiveScope === 'world')
                   ? 'bg-[#000863] text-white shadow-xs'
                   : 'bg-transparent text-slate-600 hover:text-[#000863]'
               }`}
             >
-              <Globe2 className="w-3.5 h-3.5 shrink-0" />
+              <Globe2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               Monde
             </button>
             <button
@@ -451,13 +251,14 @@ export function InteractiveGeoMap({
                 setManualScope('haiti');
               }}
               aria-pressed={!hasTerritoryFilter && effectiveScope === 'haiti'}
-              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                manualScope === 'haiti' || (!hasTerritoryFilter && effectiveScope === 'haiti')
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                manualScope === 'haiti' ||
+                (!hasTerritoryFilter && effectiveScope === 'haiti')
                   ? 'bg-[#000863] text-white shadow-xs'
                   : 'bg-transparent text-slate-600 hover:text-[#000863]'
               }`}
             >
-              <MapPin className="w-3.5 h-3.5 shrink-0" />
+              <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               Haïti
             </button>
           </div>
@@ -465,7 +266,7 @@ export function InteractiveGeoMap({
           {hasTerritoryFilter && manualScope === null && (
             <span
               data-testid={`${testId}-focus-badge`}
-              className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-[#000863] text-[11px] font-semibold min-w-0 max-w-full"
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-[#000863] text-[11px] font-semibold min-w-0 max-w-[140px]"
               title={cameraPlan.focusLabel}
             >
               <ZoomIn className="w-3 h-3 text-[#F37321] shrink-0" aria-hidden="true" />
@@ -474,25 +275,66 @@ export function InteractiveGeoMap({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={handleRecenter}
-          aria-label="Recentrer la carte"
-          title="Recentrer la carte"
-          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[#000863] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-        >
-          <LocateFixed className="w-3.5 h-3.5 shrink-0" />
-          Recentrer
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div
+            className="inline-flex items-center gap-0.5 bg-slate-100 border border-slate-200 rounded-lg p-0.5 shrink-0"
+            role="group"
+            aria-label="Mode de carte"
+          >
+            <button
+              type="button"
+              data-testid={`${testId}-mode-online`}
+              onClick={() => handleSelectConnectivityMode('online')}
+              aria-pressed={connectivityMode === 'online'}
+              title="Carte en ligne (OpenStreetMap / Esri)"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                connectivityMode === 'online'
+                  ? 'bg-[#000863] text-white shadow-xs'
+                  : 'bg-transparent text-slate-600 hover:text-[#000863]'
+              }`}
+            >
+              <Wifi className="w-3 h-3 shrink-0" aria-hidden="true" />
+              En ligne
+            </button>
+            <button
+              type="button"
+              data-testid={`${testId}-mode-offline`}
+              onClick={() => handleSelectConnectivityMode('offline')}
+              aria-pressed={connectivityMode === 'offline'}
+              title="Carte vectorielle locale sans internet"
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                connectivityMode === 'offline'
+                  ? 'bg-[#000863] text-white shadow-xs'
+                  : 'bg-transparent text-slate-600 hover:text-[#000863]'
+              }`}
+            >
+              <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
+              Hors ligne
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={handleRecenter}
+            aria-label="Recentrer la carte"
+            title="Recentrer la carte"
+            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[#000863] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <LocateFixed className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span className="hidden sm:inline">Recentrer</span>
+          </button>
+        </div>
       </div>
 
+      {/* Map Canvas */}
       <div
         data-testid={testId}
-        data-map-engine="google-maps"
+        data-map-engine={connectivityMode === 'online' ? 'leaflet-osm' : 'echarts-offline'}
+        data-connectivity-mode={connectivityMode}
         data-basemap={basemap}
         data-zoom-mode={cameraPlan.mode}
         data-zoom-level={String(cameraPlan.zoom)}
-        data-google-zoom={String(liveZoom)}
+        data-map-zoom={String(liveZoom)}
         data-focus-label={cameraPlan.focusLabel}
         data-point-count={String(scopedPoints.length)}
         data-bureau-count={String(bureauCount)}
@@ -500,95 +342,82 @@ export function InteractiveGeoMap({
         aria-label={ariaLabel}
         className="relative flex-1 min-h-[240px] w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-100"
       >
-        {mapLoadError ? (
-          <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center text-xs text-slate-600 bg-slate-50">
-            <MapPin className="w-6 h-6 text-[#000863] mb-2 opacity-70" aria-hidden="true" />
-            <p className="font-semibold text-[#000863]">
-              Carte Google Maps indisponible
-            </p>
-            <p className="mt-1 text-[11px] text-slate-500 max-w-xs">
-              {!HAS_MAPS_API_KEY
-                ? 'Clé API Google Maps non configurée dans cet environnement.'
-                : 'Impossible de charger la carte. Vérifiez votre connexion ou le quota Google Maps Platform.'}
-            </p>
-          </div>
+        {connectivityMode === 'online' ? (
+          <OnlineLeafletMap
+            points={scopedPoints}
+            basemap={basemap}
+            defaultScope={defaultScope}
+            activeFocusedId={activeFocusedId}
+            cameraPlan={cameraPlan}
+            planSignature={planSignature}
+            hasFilterHandler={Boolean(onPointClick)}
+            onSelectPoint={handleFocusPoint}
+            onFilterPoint={handleFilterPoint}
+            onZoomChange={setLiveZoom}
+            onTileHealthChange={setTileHasIssue}
+          />
         ) : (
-          <GoogleMap
-            mapId="DEMO_MAP_ID"
-            internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
-            defaultCenter={initialCenter}
-            defaultZoom={initialZoom}
-            minZoom={2}
-            maxZoom={19}
-            mapTypeId={BASEMAPS[basemap].mapTypeId}
-            gestureHandling="greedy"
-            disableDefaultUI={true}
-            zoomControl={true}
-            style={{ width: '100%', height: '100%' }}
-            onZoomChanged={(ev) => {
-              const nextZoom = ev.map.getZoom();
-              if (typeof nextZoom === 'number') {
-                setLiveZoom(nextZoom);
-              }
-            }}
-            onClick={() => {
-              if (activeFocusedId) {
-                handleFocusPoint(null);
-              }
-            }}
-          >
-            <MapCameraController
-              cameraPlan={cameraPlan}
-              planSignature={planSignature}
-              onZoomSync={setLiveZoom}
-            />
-
-            {scopedPoints.map((pt) => {
-              const key = getPointKey(pt);
-              const isSelected =
-                activeFocusedId === key ||
-                Boolean(activeFocusedId && key.endsWith(`:${activeFocusedId}`));
-
-              return (
-                <OniMapMarker
-                  key={key}
-                  point={pt}
-                  pointKey={key}
-                  isSelected={isSelected}
-                  showInfoWindow={isSelected}
-                  hasFilterHandler={Boolean(onPointClick)}
-                  onSelect={handleFocusPoint}
-                  onCloseInfo={() => handleFocusPoint(null)}
-                  onFilterPoint={handleFilterPoint}
-                />
-              );
-            })}
-          </GoogleMap>
+          <OfflineVectorMap
+            points={scopedPoints}
+            selectedDepts={selectedDepts}
+            effectiveScope={effectiveScope}
+            activeFocusedId={activeFocusedId}
+            cameraPlan={cameraPlan}
+            planSignature={planSignature}
+            hasFilterHandler={Boolean(onPointClick)}
+            onSelectPoint={handleFocusPoint}
+            onFilterPoint={handleFilterPoint}
+            onZoomChange={setLiveZoom}
+          />
         )}
 
-        {/* Basemap layer selector overlay (top-left inside map canvas) */}
-        <div
-          className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-0.5 rounded-lg bg-white/95 backdrop-blur-xs border border-slate-200 shadow-sm p-0.5"
-          role="group"
-          aria-label="Fond de carte"
-        >
-          <Layers className="w-3 h-3 text-slate-400 mx-1 shrink-0" aria-hidden="true" />
-          {(Object.keys(BASEMAPS) as BasemapId[]).map((id) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setBasemap(id)}
-              aria-pressed={basemap === id}
-              className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                basemap === id
-                  ? 'bg-[#000863] text-white'
-                  : 'text-slate-600 hover:text-[#000863] hover:bg-slate-100'
-              }`}
+        {/* Top-left map canvas overlay */}
+        {connectivityMode === 'online' ? (
+          <div className="absolute top-2.5 left-2.5 z-[400] flex flex-wrap items-center gap-1.5 max-w-[calc(100%-20px)]">
+            <div
+              className="inline-flex items-center gap-0.5 rounded-lg bg-white/95 backdrop-blur-xs border border-slate-200 shadow-sm p-0.5"
+              role="group"
+              aria-label="Fond de carte"
             >
-              {BASEMAPS[id].label}
-            </button>
-          ))}
-        </div>
+              <Layers className="w-3 h-3 text-slate-400 mx-1 shrink-0" aria-hidden="true" />
+              {(Object.keys(ONLINE_BASEMAPS) as BasemapId[]).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setBasemap(id)}
+                  aria-pressed={basemap === id}
+                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    basemap === id
+                      ? 'bg-[#000863] text-white'
+                      : 'text-slate-600 hover:text-[#000863] hover:bg-slate-100'
+                  }`}
+                >
+                  {ONLINE_BASEMAPS[id].label}
+                </button>
+              ))}
+            </div>
+
+            {tileHasIssue && (
+              <button
+                type="button"
+                data-testid={`${testId}-tile-fallback`}
+                onClick={() => handleSelectConnectivityMode('offline')}
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50/95 border border-amber-300 text-amber-900 shadow-sm text-[10px] font-semibold hover:bg-amber-100 transition-colors cursor-pointer"
+              >
+                <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" aria-hidden="true" />
+                <span>Tuiles inaccessibles · Passer hors ligne</span>
+              </button>
+            )}
+          </div>
+        ) : (
+          <div
+            data-testid={`${testId}-offline-badge`}
+            className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur-xs border border-slate-200 shadow-sm text-[10px] font-semibold text-[#000863]"
+          >
+            <HardDrive className="w-3 h-3 text-[#F37321] shrink-0" aria-hidden="true" />
+            <span>Carte locale · Hors ligne</span>
+          </div>
+        )}
       </div>
 
       {footerContent && (

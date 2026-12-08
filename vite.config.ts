@@ -31,11 +31,6 @@ export default defineConfig(() => {
         },
       },
     ],
-    define: {
-      'import.meta.env.VITE_GOOGLE_MAPS_API_KEY': JSON.stringify(
-        process.env.VITE_GOOGLE_MAPS_API_KEY || process.env.GOOGLE_MAPS_API_KEY || ''
-      ),
-    },
     build: {
       chunkSizeWarningLimit: 700,
       rolldownOptions: {
@@ -43,7 +38,7 @@ export default defineConfig(() => {
           codeSplitting: {
             groups: [
               { name: 'vendor-echarts', test: /node_modules[\\/]echarts/ },
-              { name: 'vendor-maps', test: /node_modules[\\/]@vis\.gl/ },
+              { name: 'vendor-maps', test: /node_modules[\\/]leaflet/ },
               { name: 'vendor-react', test: /node_modules[\\/](react|react-dom)/ },
             ],
           },
