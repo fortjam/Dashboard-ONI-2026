@@ -41,8 +41,8 @@ function DashboardShell() {
       const res = await fetch(
         token ? '/api/admin/site-config' : '/api/site-config',
         token
-          ? { headers: { Authorization: `Bearer ${token}` } }
-          : undefined
+          ? { cache: 'no-store', headers: { Authorization: `Bearer ${token}` } }
+          : { cache: 'no-store' }
       );
       if (!res.ok) return;
       const data = await res.json();
@@ -71,8 +71,8 @@ function DashboardShell() {
       }
 
       const [summaryRes, bureausRes] = await Promise.all([
-        fetch(`/api/dashboard/summary?${params.toString()}`),
-        fetch('/api/dashboard/bureaus'),
+        fetch(`/api/dashboard/summary?${params.toString()}`, { cache: 'no-store' }),
+        fetch('/api/dashboard/bureaus', { cache: 'no-store' }),
       ]);
 
       if (!summaryRes.ok) {

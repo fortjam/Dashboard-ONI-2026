@@ -14,14 +14,100 @@
     --oni-sidebar-bg: #060d42;
     --oni-accent: #f37321;
     --oni-canvas-bg: #f5f7fb;
+    --oni-surface: #ffffff;
+    --oni-surface-alt: #f8fafc;
+    --oni-border: #e2e8f0;
+    --oni-text: #000863;
+    --oni-text-muted: #64748b;
+    --oni-input-bg: #ffffff;
+    --oni-hover-bg: #f8fafc;
+    --oni-active-row-bg: #fff7ed;
+    --oni-table-head-bg: #f8fafc;
+    --oni-card-shadow: 0 1px 2px 0 rgba(15, 23, 42, 0.04);
+    --oni-sidebar-text: #ffffff;
+    --oni-sidebar-muted: #cbd5e1;
+    --oni-sidebar-border: rgba(255, 255, 255, 0.12);
+    --oni-sidebar-input-bg: rgba(0, 0, 0, 0.25);
+    --oni-sidebar-hover: rgba(255, 255, 255, 0.1);
+    --oni-sidebar-active-text: #ffffff;
     --oni-card-radius: 12px;
     --oni-font-body: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  }
+
+  /* Template 2: Finovate Dark Glass */
+  :root[data-dashboard-template="finovate-dark"] {
+    --oni-surface: #0b152a;
+    --oni-surface-alt: #101e3b;
+    --oni-border: rgba(56, 189, 248, 0.22);
+    --oni-text: #f1f5f9;
+    --oni-text-muted: #94a3b8;
+    --oni-input-bg: #091224;
+    --oni-hover-bg: rgba(56, 189, 248, 0.09);
+    --oni-active-row-bg: rgba(37, 99, 235, 0.22);
+    --oni-table-head-bg: #0e1a33;
+    --oni-card-shadow: inset 0 1px 0 rgba(125, 211, 252, 0.18), 0 10px 30px -12px rgba(2, 6, 23, 0.7);
+  }
+
+  /* Template 3: Fleet Command Dark */
+  :root[data-dashboard-template="fleet-dark"] {
+    --oni-surface: #101b36;
+    --oni-surface-alt: #16254a;
+    --oni-border: rgba(59, 130, 246, 0.24);
+    --oni-text: #f8fafc;
+    --oni-text-muted: #94a3b8;
+    --oni-input-bg: #0b1429;
+    --oni-hover-bg: rgba(59, 130, 246, 0.1);
+    --oni-active-row-bg: rgba(16, 185, 129, 0.18);
+    --oni-table-head-bg: #132142;
+    --oni-card-shadow: 0 10px 28px -12px rgba(2, 6, 23, 0.65);
+  }
+
+  /* Template 4: Quantro Prestige */
+  :root[data-dashboard-template="quantro-gold"] {
+    --oni-surface: #ffffff;
+    --oni-surface-alt: #f4f3ef;
+    --oni-border: #e7e5df;
+    --oni-text: #18181b;
+    --oni-text-muted: #71717a;
+    --oni-input-bg: #ffffff;
+    --oni-hover-bg: #f8f7f4;
+    --oni-active-row-bg: #fef3c7;
+    --oni-table-head-bg: #f8f7f4;
+    --oni-card-shadow: 0 2px 8px -2px rgba(24, 24, 27, 0.05);
+  }
+
+  /* Template 5: Vivid Colorblock */
+  :root[data-dashboard-template="civic-colorblock"] {
+    --oni-surface: #ffffff;
+    --oni-surface-alt: #f1f5f9;
+    --oni-border: #e2e8f0;
+    --oni-text: #0f172a;
+    --oni-text-muted: #64748b;
+    --oni-input-bg: #ffffff;
+    --oni-hover-bg: #f1f5f9;
+    --oni-active-row-bg: #eff6ff;
+    --oni-table-head-bg: #f8fafc;
+    --oni-card-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.06);
+  }
+
+  /* Template 6: Donezo Emerald Minimal */
+  :root[data-dashboard-template="donezo-emerald"] {
+    --oni-surface: #ffffff;
+    --oni-surface-alt: #f9fafb;
+    --oni-border: #e5e7eb;
+    --oni-text: #111827;
+    --oni-text-muted: #6b7280;
+    --oni-input-bg: #ffffff;
+    --oni-hover-bg: #f3f4f6;
+    --oni-active-row-bg: #ecfdf5;
+    --oni-table-head-bg: #f9fafb;
+    --oni-card-shadow: 0 2px 10px -3px rgba(17, 24, 39, 0.04);
   }
 
   body {
     font-family: var(--oni-font-body);
     background-color: var(--oni-canvas-bg);
-    color: var(--oni-primary);
+    color: var(--oni-text);
   }
 
   h1,
@@ -43,28 +129,240 @@
 
 .oni-theme-canvas {
   background-color: var(--oni-canvas-bg);
-  color: var(--oni-primary);
+  color: var(--oni-text);
   font-family: var(--oni-font-body);
 }
 
 .oni-theme-sidebar {
   background-color: var(--oni-sidebar-bg);
+  color: var(--oni-sidebar-text);
+  border-color: var(--oni-sidebar-border);
 }
 
-.oni-theme-card {
+.oni-theme-card,
+.oni-card {
+  background-color: var(--oni-surface);
+  border: 1px solid var(--oni-border);
   border-radius: var(--oni-card-radius);
+  box-shadow: var(--oni-card-shadow);
+  color: var(--oni-text);
+}
+
+.oni-surface-sub {
+  background-color: var(--oni-surface-alt);
+  border: 1px solid var(--oni-border);
+}
+
+.oni-header-bar {
+  background-color: var(--oni-surface);
+  border-bottom: 1px solid var(--oni-border);
+  color: var(--oni-text);
+}
+
+:root[data-dashboard-template="civic-colorblock"] .oni-header-bar {
+  background: linear-gradient(90deg, #1d4ed8 0%, #2563eb 60%, #1e40af 100%);
+  border-bottom-color: rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+}
+
+:root[data-dashboard-template="civic-colorblock"] .oni-header-bar .oni-header-muted {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+:root[data-dashboard-template="civic-colorblock"] .oni-header-bar .oni-header-title {
+  color: #ffffff;
+}
+
+:root[data-dashboard-template="civic-colorblock"] .oni-header-bar .oni-header-btn {
+  background-color: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.3);
+  color: #ffffff;
+}
+
+:root[data-dashboard-template="finovate-dark"] .oni-header-bar,
+:root[data-dashboard-template="fleet-dark"] .oni-header-bar {
+  backdrop-filter: blur(10px);
+}
+
+.oni-heading {
+  color: var(--oni-text);
+}
+
+.oni-muted {
+  color: var(--oni-text-muted);
+}
+
+.oni-input {
+  background-color: var(--oni-input-bg);
+  border: 1px solid var(--oni-border);
+  color: var(--oni-text);
+}
+
+.oni-input::placeholder {
+  color: var(--oni-text-muted);
+}
+
+.oni-table-wrap {
+  border: 1px solid var(--oni-border);
+  border-radius: calc(var(--oni-card-radius) * 0.7);
+}
+
+.oni-table-head {
+  background-color: var(--oni-table-head-bg);
+  border-bottom: 1px solid var(--oni-border);
+  color: var(--oni-text-muted);
+}
+
+.oni-table-divide > tr {
+  border-top: 1px solid var(--oni-border);
+}
+
+.oni-table-row:hover {
+  background-color: var(--oni-hover-bg);
+}
+
+.oni-table-row-active {
+  background-color: var(--oni-active-row-bg);
 }
 
 .oni-theme-accent-bg {
   background-color: var(--oni-accent);
+  color: var(--oni-accent-contrast, #ffffff);
 }
 
 .oni-theme-primary-bg {
   background-color: var(--oni-primary);
+  color: var(--oni-primary-contrast, #ffffff);
 }
 
 .oni-theme-primary-text {
-  color: var(--oni-primary);
+  color: var(--oni-text);
+}
+
+/* Base KPI card surface */
+.oni-kpi-card {
+  background-color: var(--oni-surface);
+  border: 1px solid var(--oni-border);
+  border-radius: var(--oni-card-radius);
+  box-shadow: var(--oni-card-shadow);
+  color: var(--oni-text);
+  transition: transform 160ms ease, box-shadow 160ms ease;
+}
+
+/* Finovate Dark Glass KPI cards */
+:root[data-dashboard-template="finovate-dark"] .oni-kpi-card {
+  background: linear-gradient(
+    155deg,
+    rgba(17, 34, 70, 0.94) 0%,
+    rgba(9, 19, 41, 0.98) 100%
+  );
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  box-shadow:
+    inset 0 1px 0 rgba(125, 211, 252, 0.28),
+    0 12px 26px -14px rgba(0, 0, 0, 0.75);
+}
+
+:root[data-dashboard-template="finovate-dark"] .oni-kpi-card[data-kpi-index="2"] {
+  border-color: rgba(139, 92, 246, 0.34);
+  box-shadow:
+    inset 0 1px 0 rgba(167, 139, 250, 0.28),
+    0 12px 26px -14px rgba(0, 0, 0, 0.75);
+}
+
+/* Fleet Command Neon Border KPI cards */
+:root[data-dashboard-template="fleet-dark"] .oni-kpi-card[data-kpi-index="0"] {
+  background: linear-gradient(145deg, rgba(16, 185, 129, 0.14) 0%, #0f1b35 70%);
+  border: 1.5px solid rgba(16, 185, 129, 0.72);
+  box-shadow: 0 0 22px -8px rgba(16, 185, 129, 0.45);
+}
+
+:root[data-dashboard-template="fleet-dark"] .oni-kpi-card[data-kpi-index="1"] {
+  background: linear-gradient(145deg, rgba(59, 130, 246, 0.16) 0%, #0f1b35 70%);
+  border: 1.5px solid rgba(59, 130, 246, 0.75);
+  box-shadow: 0 0 22px -8px rgba(59, 130, 246, 0.45);
+}
+
+:root[data-dashboard-template="fleet-dark"] .oni-kpi-card[data-kpi-index="2"] {
+  background: linear-gradient(145deg, rgba(245, 158, 11, 0.15) 0%, #0f1b35 70%);
+  border: 1.5px solid rgba(245, 158, 11, 0.78);
+  box-shadow: 0 0 22px -8px rgba(245, 158, 11, 0.42);
+}
+
+:root[data-dashboard-template="fleet-dark"] .oni-kpi-card[data-kpi-index="3"] {
+  background: linear-gradient(145deg, rgba(6, 182, 212, 0.16) 0%, #0f1b35 70%);
+  border: 1.5px solid rgba(34, 211, 238, 0.78);
+  box-shadow: 0 0 22px -8px rgba(34, 211, 238, 0.45);
+}
+
+/* Quantro Prestige: 1st KPI inverted dark charcoal */
+:root[data-dashboard-template="quantro-gold"] .oni-kpi-card[data-kpi-index="0"] {
+  background: linear-gradient(145deg, #222224 0%, #141416 100%);
+  border-color: #27272a;
+  color: #fafafa;
+}
+
+/* Donezo Emerald Minimal: 1st KPI deep forest emerald gradient */
+:root[data-dashboard-template="donezo-emerald"] .oni-kpi-card[data-kpi-index="0"] {
+  background: linear-gradient(145deg, #166534 0%, #14532d 55%, #052e16 100%);
+  border-color: #15803d;
+  color: #ffffff;
+}
+
+/* Vivid Colorblock: 4 solid full-color KPI cards */
+:root[data-dashboard-template="civic-colorblock"] .oni-kpi-card[data-kpi-index="0"] {
+  background: linear-gradient(135deg, #1d4ed8 0%, #1e40af 100%);
+  border-color: #1e40af;
+  color: #ffffff;
+}
+
+:root[data-dashboard-template="civic-colorblock"] .oni-kpi-card[data-kpi-index="1"] {
+  background: linear-gradient(135deg, #8b5cf6 0%, #7c3aed 100%);
+  border-color: #7c3aed;
+  color: #ffffff;
+}
+
+:root[data-dashboard-template="civic-colorblock"] .oni-kpi-card[data-kpi-index="2"] {
+  background: linear-gradient(135deg, #0ea5e9 0%, #0284c7 100%);
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+:root[data-dashboard-template="civic-colorblock"] .oni-kpi-card[data-kpi-index="3"] {
+  background: linear-gradient(135deg, #fb923c 0%, #ea580c 100%);
+  border-color: #ea580c;
+  color: #ffffff;
+}
+
+/* Shared helper for inverted/colored hero KPI cards */
+:root[data-dashboard-template="quantro-gold"] .oni-kpi-card[data-kpi-index="0"] .oni-kpi-label,
+:root[data-dashboard-template="donezo-emerald"] .oni-kpi-card[data-kpi-index="0"] .oni-kpi-label,
+:root[data-dashboard-template="civic-colorblock"] .oni-kpi-card .oni-kpi-label {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+:root[data-dashboard-template="quantro-gold"] .oni-kpi-card[data-kpi-index="0"] .oni-kpi-value,
+:root[data-dashboard-template="donezo-emerald"] .oni-kpi-card[data-kpi-index="0"] .oni-kpi-value,
+:root[data-dashboard-template="civic-colorblock"] .oni-kpi-card .oni-kpi-value {
+  color: #ffffff;
+}
+
+:root[data-dashboard-template="quantro-gold"] .oni-kpi-card[data-kpi-index="0"] .oni-kpi-sub,
+:root[data-dashboard-template="donezo-emerald"] .oni-kpi-card[data-kpi-index="0"] .oni-kpi-sub,
+:root[data-dashboard-template="civic-colorblock"] .oni-kpi-card .oni-kpi-sub {
+  color: rgba(255, 255, 255, 0.88);
+}
+
+:root[data-dashboard-template="quantro-gold"] .oni-kpi-card[data-kpi-index="0"] .oni-kpi-icon,
+:root[data-dashboard-template="donezo-emerald"] .oni-kpi-card[data-kpi-index="0"] .oni-kpi-icon,
+:root[data-dashboard-template="civic-colorblock"] .oni-kpi-card .oni-kpi-icon {
+  background-color: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+}
+
+:root[data-dashboard-template="quantro-gold"] .oni-kpi-card[data-kpi-index="0"] .oni-kpi-track,
+:root[data-dashboard-template="donezo-emerald"] .oni-kpi-card[data-kpi-index="0"] .oni-kpi-track,
+:root[data-dashboard-template="civic-colorblock"] .oni-kpi-card .oni-kpi-track {
+  background-color: rgba(255, 255, 255, 0.24);
 }
 
 /* Navy gradient matching ONI KPI tiles */
@@ -79,12 +377,12 @@
 }
 
 .oni-scroll::-webkit-scrollbar-track {
-  background: rgba(0, 8, 99, 0.06);
+  background: rgba(148, 163, 184, 0.14);
   border-radius: 4px;
 }
 
 .oni-scroll::-webkit-scrollbar-thumb {
-  background: rgba(0, 8, 99, 0.35);
+  background: rgba(100, 116, 139, 0.45);
   border-radius: 4px;
 }
 
@@ -132,4 +430,3 @@
 .oni-leaflet-popup .leaflet-popup-content {
   margin: 10px 12px;
 }
-

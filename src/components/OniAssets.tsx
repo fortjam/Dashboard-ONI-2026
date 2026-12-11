@@ -131,27 +131,45 @@ export function HaitiCoatOfArms({ className = 'w-24 h-24' }: { className?: strin
   );
 }
 
-export function FemaleSilhouetteIcon({ className = 'w-10 h-12' }: { className?: string }) {
+export function FemaleSilhouetteIcon({
+  className = 'w-10 h-12',
+  style,
+}: {
+  className?: string;
+  style?: React.CSSProperties;
+}) {
   return (
-    <svg viewBox="0 0 40 60" className={className} fill="currentColor" aria-hidden="true">
+    <svg viewBox="0 0 40 60" className={className} style={style} fill="currentColor" aria-hidden="true">
       <circle cx="20" cy="9" r="5.5" />
       <path d="M14 17h12c2.2 0 3.8 1.5 4.4 3.7l3.2 12.2a2.2 2.2 0 0 1-4.2 1.2L26.8 24v4l4.5 14H25v14a2.2 2.2 0 0 1-4.4 0V42h-1.2v14a2.2 2.2 0 0 1-4.4 0V42H8.7l4.5-14v-4l-2.6 10.1a2.2 2.2 0 0 1-4.2-1.2l3.2-12.2C10.2 18.5 11.8 17 14 17z" />
     </svg>
   );
 }
 
-export function MaleSilhouetteIcon({ className = 'w-10 h-12' }: { className?: string }) {
+export function MaleSilhouetteIcon({
+  className = 'w-10 h-12',
+  style,
+}: {
+  className?: string;
+  style?: React.CSSProperties;
+}) {
   return (
-    <svg viewBox="0 0 40 60" className={className} fill="currentColor" aria-hidden="true">
+    <svg viewBox="0 0 40 60" className={className} style={style} fill="currentColor" aria-hidden="true">
       <circle cx="20" cy="9" r="5.5" />
       <path d="M12.5 17h15c2.2 0 4 1.8 4 4v14a2.2 2.2 0 0 1-4.4 0V24h-1.4v32a2.4 2.4 0 0 1-4.8 0V39h-1.8v17a2.4 2.4 0 0 1-4.8 0V24h-1.4v11a2.2 2.2 0 0 1-4.4 0V21c0-2.2 1.8-4 4-4z" />
     </svg>
   );
 }
 
-export function CoupleSilhouetteIcon({ className = 'w-14 h-12' }: { className?: string }) {
+export function CoupleSilhouetteIcon({
+  className = 'w-14 h-12',
+  style,
+}: {
+  className?: string;
+  style?: React.CSSProperties;
+}) {
   return (
-    <svg viewBox="0 0 76 60" className={className} fill="currentColor" aria-hidden="true">
+    <svg viewBox="0 0 76 60" className={className} style={style} fill="currentColor" aria-hidden="true">
       {/* Male */}
       <circle cx="20" cy="9" r="5.2" />
       <path d="M13 17h14c2 0 3.6 1.6 3.6 3.6v13.5a2 2 0 0 1-4 0V24h-1.2v31.5a2.2 2.2 0 0 1-4.4 0V39h-2v16.5a2.2 2.2 0 0 1-4.4 0V24h-1.2v10.1a2 2 0 0 1-4 0V20.6c0-2 1.6-3.6 3.6-3.6z" />

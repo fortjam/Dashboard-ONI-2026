@@ -15,6 +15,8 @@ import type {
 import {
   getBodyFontStack,
   getCardRadiusPx,
+  getDashboardTemplateMeta,
+  isHexColorDark,
   type CustomPageDto,
   type SiteDesignConfig,
 } from '../../utils/siteConfig';
@@ -94,16 +96,45 @@ export function ModernDashboard({
   const [adminInitialTab, setAdminInitialTab] =
     useState<AdminSectionTab>('imports');
 
-  // Apply live admin theme tokens onto document root CSS custom properties
+  const templateMeta = getDashboardTemplateMeta(design.dashboardTemplate);
+  const sidebarIsDark = isHexColorDark(design.sidebarBgColor);
+
+  // Apply live admin theme tokens & dashboard template attribute onto document root
   useEffect(() => {
-    const rootStyle = document.documentElement.style;
+    const root = document.documentElement;
+    root.dataset.dashboardTemplate = design.dashboardTemplate;
+    const rootStyle = root.style;
     rootStyle.setProperty('--oni-primary', design.primaryColor);
+    rootStyle.setProperty(
+      '--oni-primary-contrast',
+      isHexColorDark(design.primaryColor) ? '#FFFFFF' : '#091022'
+    );
     rootStyle.setProperty('--oni-sidebar-bg', design.sidebarBgColor);
     rootStyle.setProperty('--oni-accent', design.accentColor);
+    rootStyle.setProperty(
+      '--oni-accent-contrast',
+      isHexColorDark(design.accentColor) ? '#FFFFFF' : '#091022'
+    );
     rootStyle.setProperty('--oni-canvas-bg', design.canvasBgColor);
     rootStyle.setProperty('--oni-card-radius', getCardRadiusPx(design.cardRadius));
     rootStyle.setProperty('--oni-font-body', getBodyFontStack(design.fontFamily));
-  }, [design]);
+
+    if (sidebarIsDark) {
+      rootStyle.setProperty('--oni-sidebar-text', '#FFFFFF');
+      rootStyle.setProperty('--oni-sidebar-muted', '#CBD5E1');
+      rootStyle.setProperty('--oni-sidebar-border', 'rgba(255, 255, 255, 0.12)');
+      rootStyle.setProperty('--oni-sidebar-input-bg', 'rgba(0, 0, 0, 0.25)');
+      rootStyle.setProperty('--oni-sidebar-hover', 'rgba(255, 255, 255, 0.10)');
+      rootStyle.setProperty('--oni-sidebar-active-text', '#FFFFFF');
+    } else {
+      rootStyle.setProperty('--oni-sidebar-text', '#0F172A');
+      rootStyle.setProperty('--oni-sidebar-muted', '#64748B');
+      rootStyle.setProperty('--oni-sidebar-border', '#E2E8F0');
+      rootStyle.setProperty('--oni-sidebar-input-bg', '#FFFFFF');
+      rootStyle.setProperty('--oni-sidebar-hover', 'rgba(15, 23, 42, 0.05)');
+      rootStyle.setProperty('--oni-sidebar-active-text', '#FFFFFF');
+    }
+  }, [design, sidebarIsDark]);
 
   const activeCustomSlug = activeView.startsWith('page:')
     ? activeView.slice(5)
@@ -119,13 +150,23 @@ export function ModernDashboard({
   }
 
   const resolveViewTitle = () => {
-    if (currentView === 'admin') return 'Administration';
+    if (currentView === 'admin') return design.sectionTexts.menuAdmin.title;
     if (currentView === 'inscriptions') return design.builtinMenuLabels.inscriptions;
     if (currentView === 'livraison') return design.builtinMenuLabels.livraison;
     if (currentView === 'bureaus') return design.builtinMenuLabels.bureaus;
     if (activeCustomPage) return activeCustomPage.menuLabel;
     return design.builtinMenuLabels.inscriptions;
   };
+
+  const resolveViewSubtitle = () => {
+    if (currentView === 'admin') return design.sectionTexts.menuAdmin.subtitle;
+    if (currentView === 'inscriptions') return design.builtinMenuSubtitles.inscriptions;
+    if (currentView === 'livraison') return design.builtinMenuSubtitles.livraison;
+    if (currentView === 'bureaus') return design.builtinMenuSubtitles.bureaus;
+    if (activeCustomPage) return activeCustomPage.subtitle;
+    return design.builtinMenuSubtitles.inscriptions;
+  };
+  const activeViewSubtitle = resolveViewSubtitle();
 
   const scopeLabel =
     selectedDepts.length > 0
@@ -158,11 +199,15 @@ export function ModernDashboard({
   }, [currentView, departements, bureaus]);
 
   return (
-    <div className="min-h-screen oni-theme-canvas flex">
+    <div
+      className="min-h-screen oni-theme-canvas flex"
+      data-template-mode={templateMeta.isDark ? 'dark' : 'light'}
+    >
       <ModernSidebar
         activeView={currentView}
         onSelectView={onSelectView}
         design={design}
+        sidebarIsDark={sidebarIsDark}
         customPages={customPages}
         departements={sidebarDepartements}
         selectedDepts={selectedDepts}
@@ -184,20 +229,23 @@ export function ModernDashboard({
 
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Clean Top Header */}
-        <header className="bg-white border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center justify-between gap-4 sticky top-0 z-20">
+        <header className="oni-header-bar px-4 sm:px-6 py-3 flex items-center justify-between gap-4 sticky top-0 z-20">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               aria-label="Ouvrir le menu latéral"
-              className="lg:hidden p-2 rounded-lg border border-slate-200 oni-theme-primary-text hover:bg-slate-50 cursor-pointer shrink-0"
+              className="lg:hidden p-2 rounded-lg border oni-header-btn cursor-pointer shrink-0"
+              style={{
+                borderColor: 'var(--oni-border)',
+              }}
             >
               <Menu className="w-4 h-4" />
             </button>
 
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-xs text-slate-500 truncate">
-                <span className="font-semibold oni-theme-primary-text whitespace-nowrap">
+              <div className="flex items-center gap-2 text-xs oni-header-muted oni-muted truncate">
+                <span className="font-semibold oni-header-title oni-heading whitespace-nowrap">
                   {design.appTitle}
                 </span>
                 <span className="hidden sm:inline" aria-hidden="true">
@@ -206,19 +254,27 @@ export function ModernDashboard({
                 <span className="hidden sm:inline truncate">
                   {resolveViewTitle()}
                 </span>
+                {activeViewSubtitle && (
+                  <>
+                    <span className="hidden xl:inline" aria-hidden="true">
+                      —
+                    </span>
+                    <span className="hidden xl:inline truncate opacity-85">
+                      {activeViewSubtitle}
+                    </span>
+                  </>
+                )}
                 <span className="hidden md:inline" aria-hidden="true">
                   ·
                 </span>
-                <span className="hidden md:inline text-slate-600 truncate">
-                  {scopeLabel}
-                </span>
+                <span className="hidden md:inline truncate">{scopeLabel}</span>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0">
             {liveConnected && (
-              <span className="hidden md:inline-flex items-center gap-1.5 text-xs text-slate-500 whitespace-nowrap">
+              <span className="hidden md:inline-flex items-center gap-1.5 text-xs oni-header-muted oni-muted whitespace-nowrap">
                 <span
                   className="w-2 h-2 rounded-full bg-[#10B981]"
                   aria-hidden="true"
@@ -232,7 +288,10 @@ export function ModernDashboard({
               onClick={onRefresh}
               aria-label="Actualiser les données SQL"
               title="Actualiser les données SQL"
-              className="p-2 rounded-lg border border-slate-200 oni-theme-primary-text hover:bg-slate-50 transition-colors cursor-pointer shrink-0"
+              className="p-2 rounded-lg border oni-header-btn transition-colors cursor-pointer shrink-0 hover:opacity-80"
+              style={{
+                borderColor: 'var(--oni-border)',
+              }}
             >
               <RefreshCw className="w-4 h-4" />
             </button>
@@ -274,14 +333,14 @@ export function ModernDashboard({
           {loading || !summary ? (
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-                <div className="h-28 bg-slate-200/70 animate-pulse rounded-xl" />
-                <div className="h-28 bg-slate-200/70 animate-pulse rounded-xl" />
-                <div className="h-28 bg-slate-200/70 animate-pulse rounded-xl" />
-                <div className="h-28 bg-slate-200/70 animate-pulse rounded-xl" />
+                <div className="h-28 oni-card opacity-60 animate-pulse" />
+                <div className="h-28 oni-card opacity-60 animate-pulse" />
+                <div className="h-28 oni-card opacity-60 animate-pulse" />
+                <div className="h-28 oni-card opacity-60 animate-pulse" />
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-                <div className="lg:col-span-8 h-[360px] bg-slate-200/70 animate-pulse rounded-xl" />
-                <div className="lg:col-span-4 h-[360px] bg-slate-200/70 animate-pulse rounded-xl" />
+                <div className="lg:col-span-8 h-[360px] oni-card opacity-60 animate-pulse" />
+                <div className="lg:col-span-4 h-[360px] oni-card opacity-60 animate-pulse" />
               </div>
             </div>
           ) : (
@@ -290,6 +349,8 @@ export function ModernDashboard({
                 <ModernInscriptionsView
                   summary={summary}
                   bureaus={bureaus}
+                  templateMeta={templateMeta}
+                  design={design}
                   selectedDepts={selectedDepts}
                   selectedCommunes={selectedCommunes}
                   onToggleDept={onToggleDept}
@@ -302,6 +363,8 @@ export function ModernDashboard({
                 <ModernLivraisonView
                   summary={summary}
                   bureaus={bureaus}
+                  templateMeta={templateMeta}
+                  design={design}
                   selectedDepts={selectedDepts}
                   selectedCommunes={selectedCommunes}
                   onToggleDept={onToggleDept}
@@ -313,6 +376,8 @@ export function ModernDashboard({
                 <ModernBureausView
                   bureaus={bureaus}
                   communes={summary.communes}
+                  templateMeta={templateMeta}
+                  design={design}
                   selectedDepts={selectedDepts}
                   selectedCommunes={selectedCommunes}
                   isAuthenticated={isAuthenticated}

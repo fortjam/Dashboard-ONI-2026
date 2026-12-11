@@ -23,9 +23,30 @@ export interface CommuneDto {
   updatedAt?: string;
 }
 
+export interface AgeSexDemographicDto {
+  id: number;
+  ageGroup: string;
+  femmeInscrits: number;
+  hommeInscrits: number;
+  totalInscrits: number;
+  femmeLivres: number;
+  hommeLivres: number;
+  totalLivres: number;
+  pourcentageLivre: number;
+  sortOrder: number;
+  updatedAt?: string;
+}
+
+export type ImportType =
+  | 'livraisons'
+  | 'inscriptions'
+  | 'bureaus'
+  | 'inscriptions_age_sexe'
+  | 'livraisons_age_sexe';
+
 export interface ImportBatchDto {
   id: number;
-  importType: 'livraisons' | 'inscriptions' | 'bureaus';
+  importType: ImportType;
   mode: 'replace' | 'add';
   fileName: string;
   rowsProcessed: number;
@@ -92,7 +113,38 @@ export interface DashboardSummary {
     pourcentageLivre: number;
     color: string;
   }>;
+  ageSexStats: AgeSexDemographicDto[];
   lastUpdated: string;
+}
+
+export function extractAgeSortOrder(ageGroup: string): number {
+  const cleaned = ageGroup.trim().toUpperCase();
+  if (!cleaned || cleaned.includes('NON SPEC') || cleaned === '(BLANK)') {
+    return 9999;
+  }
+  const match = cleaned.match(/\d+/);
+  if (match) {
+    const base = Number(match[0]);
+    if (cleaned.startsWith('<') || cleaned.includes('MOINS')) {
+      return Math.max(0, base - 1);
+    }
+    if (cleaned.includes('+') || cleaned.includes('PLUS')) {
+      return base * 10 + 5;
+    }
+    return base * 10;
+  }
+  return 9000;
+}
+
+export function sortAgeSexStats(
+  rows: AgeSexDemographicDto[]
+): AgeSexDemographicDto[] {
+  return [...rows].sort((a, b) => {
+    const orderA = a.sortOrder > 0 ? a.sortOrder : extractAgeSortOrder(a.ageGroup);
+    const orderB = b.sortOrder > 0 ? b.sortOrder : extractAgeSortOrder(b.ageGroup);
+    if (orderA !== orderB) return orderA - orderB;
+    return a.ageGroup.localeCompare(b.ageGroup);
+  });
 }
 
 export function formatIntegerCount(value: number): string {
@@ -143,7 +195,8 @@ export function aggregateDashboardStats(
   communes: CommuneDto[],
   selectedDepartements: string[] = [],
   selectedCommunes: string[] = [],
-  communeSearch = ''
+  communeSearch = '',
+  ageSexStats: AgeSexDemographicDto[] = []
 ): DashboardSummary {
   const deptSet = new Set(selectedDepartements.map((d) => d.trim()).filter(Boolean));
   const communeSet = new Set(selectedCommunes.map((c) => c.trim()).filter(Boolean));
@@ -254,6 +307,7 @@ export function aggregateDashboardStats(
     allCommuneNames: visibleCommunesInList.map((c) => c.name),
     filteredCommunes: visibleCommunesInList,
     geoPoints,
+    ageSexStats: sortAgeSexStats(ageSexStats),
     lastUpdated: new Date().toISOString(),
   };
 }

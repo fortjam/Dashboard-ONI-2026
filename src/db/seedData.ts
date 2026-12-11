@@ -33,6 +33,15 @@ export interface SeedBureau {
   longitude: number;
 }
 
+export interface SeedAgeSexDemographic {
+  ageGroup: string;
+  femmeInscrits: number;
+  hommeInscrits: number;
+  femmeLivres: number;
+  hommeLivres: number;
+  sortOrder: number;
+}
+
 export const SEED_DEPARTEMENTS: SeedDepartement[] = [
   { code: '(Blank)', label: '(Blank)', livraisonLabel: '(Blank)', category: 'other', colorDonut: '#94A3B8', colorTreemap: '#94A3B8', sortOrder: 1 },
   { code: 'AMERIQUE', label: 'AMERIQUE', livraisonLabel: 'AMERIQUE', category: 'diaspora', colorDonut: '#F59E0B', colorTreemap: '#F97316', sortOrder: 2 },
@@ -448,3 +457,58 @@ export const SEED_BUREAUS: SeedBureau[] = [
     longitude: 2.3522,
   },
 ];
+
+// Totals aligned with national ONI seed:
+// Femme Inscrits: 3,476,451 | Homme Inscrits: 3,266,163 | Total Inscrits: 6,742,614
+// Femme Livres: 3,128,806 | Homme Livres: 2,923,751 | Total Livres: 6,052,557 (89.77%)
+export const SEED_AGE_SEX_DEMOGRAPHICS: SeedAgeSexDemographic[] = [
+  {
+    ageGroup: '18-24',
+    femmeInscrits: 765000,
+    hommeInscrits: 718500,
+    femmeLivres: 673200,
+    hommeLivres: 625100,
+    sortOrder: 180,
+  },
+  {
+    ageGroup: '25-34',
+    femmeInscrits: 974000,
+    hommeInscrits: 914500,
+    femmeLivres: 876600,
+    hommeLivres: 813900,
+    sortOrder: 250,
+  },
+  {
+    ageGroup: '35-44',
+    femmeInscrits: 730000,
+    hommeInscrits: 686000,
+    femmeLivres: 664300,
+    hommeLivres: 620800,
+    sortOrder: 350,
+  },
+  {
+    ageGroup: '45-54',
+    femmeInscrits: 521000,
+    hommeInscrits: 490000,
+    femmeLivres: 474100,
+    hommeLivres: 445900,
+    sortOrder: 450,
+  },
+  {
+    ageGroup: '55-64',
+    femmeInscrits: 312000,
+    hommeInscrits: 294000,
+    femmeLivres: 283900,
+    hommeLivres: 267500,
+    sortOrder: 550,
+  },
+  {
+    ageGroup: '65+',
+    femmeInscrits: 174451,
+    hommeInscrits: 163163,
+    femmeLivres: 156706,
+    hommeLivres: 150551,
+    sortOrder: 655,
+  },
+];
+

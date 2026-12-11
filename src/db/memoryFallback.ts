@@ -1,19 +1,24 @@
 import crypto from 'crypto';
 import {
+  SEED_AGE_SEX_DEMOGRAPHICS,
   SEED_BUREAUS,
   SEED_COMMUNES,
   SEED_DEPARTEMENTS,
 } from './seedData.ts';
 import {
   aggregateDashboardStats,
+  computeDeliveryRate,
+  type AgeSexDemographicDto,
   type BureauDto,
   type CommuneDto,
   type DashboardSummary,
   type DepartementDto,
   type ImportBatchDto,
+  type ImportType,
 } from '../utils/oniMetrics.ts';
 import type {
   ImportMode,
+  ParsedAgeSexResult,
   ParsedBureauResult,
   ParsedInscriptionResult,
   ParsedLivraisonResult,
@@ -79,6 +84,7 @@ interface MemoryStore {
   departements: DepartementDto[];
   communes: CommuneDto[];
   bureaus: BureauDto[];
+  ageSexDemographics: AgeSexDemographicDto[];
   auditLogs: MemoryAuditLog[];
   importBatches: ImportBatchDto[];
   users: MemoryUser[];
@@ -89,6 +95,7 @@ interface MemoryStore {
   nextImportBatchId: number;
   nextCommuneId: number;
   nextBureauId: number;
+  nextAgeSexId: number;
   nextUserId: number;
   nextCustomPageId: number;
 }
@@ -156,6 +163,23 @@ function getStore(): MemoryStore {
         longitude: b.longitude,
         updatedAt: now,
       })),
+      ageSexDemographics: SEED_AGE_SEX_DEMOGRAPHICS.map((a, idx) => {
+        const totalInscrits = a.femmeInscrits + a.hommeInscrits;
+        const totalLivres = a.femmeLivres + a.hommeLivres;
+        return {
+          id: idx + 1,
+          ageGroup: a.ageGroup,
+          femmeInscrits: a.femmeInscrits,
+          hommeInscrits: a.hommeInscrits,
+          totalInscrits,
+          femmeLivres: a.femmeLivres,
+          hommeLivres: a.hommeLivres,
+          totalLivres,
+          pourcentageLivre: computeDeliveryRate(totalInscrits, totalLivres),
+          sortOrder: a.sortOrder,
+          updatedAt: now,
+        };
+      }),
       auditLogs: [
         {
           id: 1,
@@ -181,6 +205,7 @@ function getStore(): MemoryStore {
       nextImportBatchId: 1,
       nextCommuneId: SEED_COMMUNES.length + 1,
       nextBureauId: SEED_BUREAUS.length + 1,
+      nextAgeSexId: SEED_AGE_SEX_DEMOGRAPHICS.length + 1,
       nextUserId: 1,
       nextCustomPageId: 1,
     };
@@ -264,7 +289,8 @@ export function memoryGetDashboardData(
     store.communes,
     selectedDepartements,
     selectedCommunes,
-    communeSearch
+    communeSearch,
+    store.ageSexDemographics
   );
   return { departements: activeDepts, summary };
 }
@@ -366,7 +392,7 @@ export function memoryListAuditLogs(limit = 30) {
 
 export function memoryListImportBatches(
   limit = 15,
-  importType?: 'livraisons' | 'inscriptions' | 'bureaus'
+  importType?: ImportType
 ): ImportBatchDto[] {
   const store = getStore();
   const list = importType
@@ -412,11 +438,16 @@ export function memoryImportLivraisonsBatch(params: {
     }
   }
 
+  const looseCommuneKey = (name: string) =>
+    name.replace(/[\s'’.\-()]/g, '').toUpperCase();
   const affectedNames = new Set<string>();
 
   for (const item of params.parsed.items) {
     ensureMemoryDepartement(store, item.departementCode);
-    const existing = store.communes.find((c) => c.name === item.communeName);
+    const targetLoose = looseCommuneKey(item.communeName);
+    const existing =
+      store.communes.find((c) => c.name === item.communeName) ??
+      store.communes.find((c) => looseCommuneKey(c.name) === targetLoose);
 
     if (existing) {
       if (item.departementCode !== '(Blank)') {
@@ -424,6 +455,7 @@ export function memoryImportLivraisonsBatch(params: {
       }
       existing.totalLivres = existing.totalLivres + item.qty;
       existing.updatedAt = now;
+      affectedNames.add(existing.name);
     } else {
       const coords = resolveFallbackCoords(item.departementCode);
       store.communes.push({
@@ -438,8 +470,8 @@ export function memoryImportLivraisonsBatch(params: {
         longitude: coords.longitude,
         updatedAt: now,
       });
+      affectedNames.add(item.communeName);
     }
-    affectedNames.add(item.communeName);
   }
 
   if (params.mode === 'replace') {
@@ -510,11 +542,16 @@ export function memoryImportInscriptionsBatch(params: {
     }
   }
 
+  const looseCommuneKey = (name: string) =>
+    name.replace(/[\s'’.\-()]/g, '').toUpperCase();
   const affectedNames = new Set<string>();
 
   for (const item of params.parsed.items) {
     ensureMemoryDepartement(store, item.departementCode);
-    const existing = store.communes.find((c) => c.name === item.communeName);
+    const targetLoose = looseCommuneKey(item.communeName);
+    const existing =
+      store.communes.find((c) => c.name === item.communeName) ??
+      store.communes.find((c) => looseCommuneKey(c.name) === targetLoose);
 
     if (existing) {
       if (item.departementCode !== '(Blank)') {
@@ -526,6 +563,7 @@ export function memoryImportInscriptionsBatch(params: {
       existing.hommeCount += item.hommeCount;
       existing.totalInscrits = existing.femmeCount + existing.hommeCount;
       existing.updatedAt = now;
+      affectedNames.add(existing.name);
     } else {
       const coords = resolveFallbackCoords(item.departementCode);
       store.communes.push({
@@ -542,8 +580,8 @@ export function memoryImportInscriptionsBatch(params: {
         longitude: coords.longitude,
         updatedAt: now,
       });
+      affectedNames.add(item.communeName);
     }
-    affectedNames.add(item.communeName);
   }
 
   if (params.mode === 'replace' && hasUserLivraisons) {
@@ -673,6 +711,111 @@ export function memoryImportBureausBatch(params: {
     deltaHomme: 0,
     deltaLivres: 0,
     details: `Import réseau des bureaux (${params.mode === 'add' ? 'fusion' : 'remplacement'}) : ${affected} bureau(x), ${params.parsed.totalStations} postes.`,
+    createdAt: now,
+  });
+
+  return { ...batch, warnings: [...batch.warnings] };
+}
+
+export function memoryImportAgeSexBatch(params: {
+  parsed: ParsedAgeSexResult;
+  mode: ImportMode;
+  fileName: string;
+  userUid: string;
+  userEmail: string;
+}): ImportBatchDto {
+  const store = getStore();
+  const now = new Date().toISOString();
+  const isInscr = params.parsed.kind === 'inscriptions_age_sexe';
+
+  if (params.mode === 'replace') {
+    for (const row of store.ageSexDemographics) {
+      if (isInscr) {
+        row.femmeInscrits = 0;
+        row.hommeInscrits = 0;
+        row.totalInscrits = 0;
+      } else {
+        row.femmeLivres = 0;
+        row.hommeLivres = 0;
+        row.totalLivres = 0;
+      }
+      row.pourcentageLivre = computeDeliveryRate(row.totalInscrits, row.totalLivres);
+      row.updatedAt = now;
+    }
+  }
+
+  let affected = 0;
+  for (const item of params.parsed.items) {
+    let row = store.ageSexDemographics.find((r) => r.ageGroup === item.ageGroup);
+    if (!row) {
+      row = {
+        id: store.nextAgeSexId++,
+        ageGroup: item.ageGroup,
+        femmeInscrits: 0,
+        hommeInscrits: 0,
+        totalInscrits: 0,
+        femmeLivres: 0,
+        hommeLivres: 0,
+        totalLivres: 0,
+        pourcentageLivre: 0,
+        sortOrder: item.sortOrder,
+        updatedAt: now,
+      };
+      store.ageSexDemographics.push(row);
+    }
+
+    if (isInscr) {
+      row.femmeInscrits += item.femme;
+      row.hommeInscrits += item.homme;
+      row.totalInscrits = row.femmeInscrits + row.hommeInscrits;
+    } else {
+      row.femmeLivres += item.femme;
+      row.hommeLivres += item.homme;
+      row.totalLivres = row.femmeLivres + row.hommeLivres;
+    }
+    row.sortOrder = item.sortOrder;
+    row.pourcentageLivre = computeDeliveryRate(row.totalInscrits, row.totalLivres);
+    row.updatedAt = now;
+    affected++;
+  }
+
+  if (params.mode === 'replace') {
+    store.ageSexDemographics = store.ageSexDemographics.filter(
+      (r) =>
+        r.femmeInscrits > 0 ||
+        r.hommeInscrits > 0 ||
+        r.femmeLivres > 0 ||
+        r.hommeLivres > 0
+    );
+  }
+
+  const batch: ImportBatchDto = {
+    id: store.nextImportBatchId++,
+    importType: params.parsed.kind,
+    mode: params.mode,
+    fileName: params.fileName,
+    rowsProcessed: params.parsed.rowsRead,
+    communesAffected: affected,
+    totalQuantity: params.parsed.totalQty,
+    userEmail: params.userEmail,
+    warnings: [...params.parsed.warnings],
+    createdAt: now,
+  };
+  store.importBatches.unshift(batch);
+
+  store.auditLogs.unshift({
+    id: store.nextAuditId++,
+    userUid: params.userUid,
+    userEmail: params.userEmail,
+    action: isInscr
+      ? 'IMPORT_INSCRIPTIONS_AGE_SEXE'
+      : 'IMPORT_LIVRAISONS_AGE_SEXE',
+    targetType: 'import',
+    targetName: params.fileName,
+    deltaFemme: isInscr ? params.parsed.totalFemme : 0,
+    deltaHomme: isInscr ? params.parsed.totalHomme : 0,
+    deltaLivres: isInscr ? 0 : params.parsed.totalQty,
+    details: `Import ${isInscr ? 'inscriptions' : 'livraisons'} par tranche d'âge & sexe (${params.mode === 'add' ? 'cumul' : 'remplacement'}) : ${affected} tranche(s), ${params.parsed.totalQty} unités.`,
     createdAt: now,
   });
 
@@ -868,10 +1011,10 @@ export async function memoryAuthenticateUser(params: {
 
 export function memoryFindUserBySessionToken(token: string) {
   const store = getStore();
+  const now = Date.now();
+  store.sessions = store.sessions.filter((s) => s.expiresAt > now);
   const tokenHash = hashSessionToken(token);
-  const session = store.sessions.find(
-    (s) => s.tokenHash === tokenHash && s.expiresAt > Date.now()
-  );
+  const session = store.sessions.find((s) => s.tokenHash === tokenHash);
   if (!session) return null;
   const user = store.users.find((u) => u.id === session.userId);
   if (!user || !user.isActive) return null;

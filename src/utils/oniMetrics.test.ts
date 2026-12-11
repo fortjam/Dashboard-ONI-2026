@@ -7,11 +7,14 @@ import {
   buildTreemapSeriesData,
   computeDeliveryRate,
   computeGenderShares,
+  extractAgeSortOrder,
   formatCompactK,
   formatCompactM,
   formatCompactValue,
   formatIntegerCount,
   sanitizeCsvCell,
+  sortAgeSexStats,
+  type AgeSexDemographicDto,
   type CommuneDto,
   type DepartementDto,
 } from './oniMetrics';
@@ -183,5 +186,49 @@ test('aggregateDashboardStats and buildTreemapSeriesData include delivery-only c
   assert.equal(treemap[0].totalInscrits, 0);
   assert.equal(treemap[0].totalLivres, 450);
 });
+
+test('extractAgeSortOrder and sortAgeSexStats order demographic brackets chronologically', () => {
+  assert.ok(extractAgeSortOrder('18-24') < extractAgeSortOrder('25-34'));
+  assert.ok(extractAgeSortOrder('55-64') < extractAgeSortOrder('65+'));
+
+  const unsorted: AgeSexDemographicDto[] = [
+    {
+      id: 1,
+      ageGroup: '65+',
+      femmeInscrits: 100,
+      hommeInscrits: 90,
+      totalInscrits: 190,
+      femmeLivres: 80,
+      hommeLivres: 70,
+      totalLivres: 150,
+      pourcentageLivre: 78.95,
+      sortOrder: 0,
+    },
+    {
+      id: 2,
+      ageGroup: '18-24',
+      femmeInscrits: 300,
+      hommeInscrits: 280,
+      totalInscrits: 580,
+      femmeLivres: 250,
+      hommeLivres: 230,
+      totalLivres: 480,
+      pourcentageLivre: 82.76,
+      sortOrder: 0,
+    },
+  ];
+  const sorted = sortAgeSexStats(unsorted);
+  assert.deepEqual(
+    sorted.map((s) => s.ageGroup),
+    ['18-24', '65+']
+  );
+
+  const summary = aggregateDashboardStats(sampleDepts, sampleCommunes, [], [], '', unsorted);
+  assert.deepEqual(
+    summary.ageSexStats.map((s) => s.ageGroup),
+    ['18-24', '65+']
+  );
+});
+
 
 

@@ -1,23 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   Globe2,
-  HardDrive,
   Layers,
   LocateFixed,
   MapPin,
-  Wifi,
-  WifiOff,
   ZoomIn,
 } from 'lucide-react';
 import {
   computeMapCameraPlan,
   DIASPORA_DEPTS,
-  MAP_CONNECTIVITY_STORAGE_KEY,
-  resolveInitialMapMode,
+  resolveAutoMapMode,
   type GeoMapPoint,
   type MapCameraPlan,
-  type MapConnectivityMode,
 } from '../../utils/mapViewport';
 import {
   ONLINE_BASEMAPS,
@@ -27,6 +21,10 @@ import {
 import { OfflineVectorMap } from './OfflineVectorMap';
 
 export type { GeoMapPoint };
+
+const CONNECTIVITY_PROBE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/2/1/1';
+const LEGACY_MAP_STORAGE_KEY = 'oni_map_connectivity_mode';
 
 interface InteractiveGeoMapProps {
   points: GeoMapPoint[];
@@ -43,19 +41,6 @@ interface InteractiveGeoMapProps {
   footerContent?: React.ReactNode;
 }
 
-function readInitialConnectivityMode(): MapConnectivityMode {
-  if (typeof window === 'undefined') return 'online';
-  let saved: string | null = null;
-  try {
-    saved = window.localStorage.getItem(MAP_CONNECTIVITY_STORAGE_KEY);
-  } catch {
-    saved = null;
-  }
-  const isBrowserOnline =
-    typeof navigator !== 'undefined' ? navigator.onLine : true;
-  return resolveInitialMapMode(saved, isBrowserOnline);
-}
-
 export function InteractiveGeoMap({
   points,
   selectedDepts = [],
@@ -70,10 +55,10 @@ export function InteractiveGeoMap({
   onFocusPointChange,
   footerContent,
 }: InteractiveGeoMapProps) {
-  const [connectivityMode, setConnectivityMode] = useState<MapConnectivityMode>(
-    readInitialConnectivityMode
+  const [isBrowserOnline, setIsBrowserOnline] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
   );
-  const [tileHasIssue, setTileHasIssue] = useState(false);
+  const [tilesReachable, setTilesReachable] = useState<boolean>(true);
   const [manualScope, setManualScope] = useState<'world' | 'haiti' | null>(null);
   const [localFocusedId, setLocalFocusedId] = useState<string | null>(null);
   const [basemap, setBasemap] = useState<BasemapId>('street');
@@ -82,7 +67,6 @@ export function InteractiveGeoMap({
     defaultScope === 'haiti' ? 8 : 2
   );
 
-  const autoSwitchedToOfflineRef = useRef(false);
   const onPointClickRef = useRef(onPointClick);
   const onFocusPointChangeRef = useRef(onFocusPointChange);
 
@@ -95,23 +79,21 @@ export function InteractiveGeoMap({
   }, [onFocusPointChange]);
 
   useEffect(() => {
+    try {
+      window.localStorage.removeItem(LEGACY_MAP_STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
+
+  useEffect(() => {
     const handleBrowserOffline = () => {
-      setConnectivityMode((current) => {
-        if (current === 'online') {
-          autoSwitchedToOfflineRef.current = true;
-          return 'offline';
-        }
-        return current;
-      });
-      setTileHasIssue(false);
+      setIsBrowserOnline(false);
     };
 
     const handleBrowserOnline = () => {
-      if (autoSwitchedToOfflineRef.current) {
-        autoSwitchedToOfflineRef.current = false;
-        setConnectivityMode('online');
-        setTileHasIssue(false);
-      }
+      setIsBrowserOnline(true);
+      setTilesReachable(true);
     };
 
     window.addEventListener('offline', handleBrowserOffline);
@@ -122,19 +104,59 @@ export function InteractiveGeoMap({
     };
   }, []);
 
-  const handleSelectConnectivityMode = useCallback(
-    (nextMode: MapConnectivityMode) => {
-      autoSwitchedToOfflineRef.current = false;
-      setConnectivityMode(nextMode);
-      setTileHasIssue(false);
+  // When navigator.onLine is true (e.g. local LAN without internet) and tiles failed,
+  // periodically probe reachability so online tiles restore automatically as soon as internet returns.
+  useEffect(() => {
+    if (!isBrowserOnline || tilesReachable) return;
+
+    let disposed = false;
+    let probing = false;
+
+    const probeConnectivity = async () => {
+      if (disposed || probing) return;
+      probing = true;
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), 4000);
       try {
-        window.localStorage.setItem(MAP_CONNECTIVITY_STORAGE_KEY, nextMode);
+        await fetch(CONNECTIVITY_PROBE_URL, {
+          mode: 'no-cors',
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (!disposed) {
+          setTilesReachable(true);
+        }
       } catch {
-        // Ignore storage quota / privacy mode restrictions
+        // External tiles still unreachable; stay on local vector map
+      } finally {
+        window.clearTimeout(timeoutId);
+        probing = false;
       }
-    },
-    []
-  );
+    };
+
+    const intervalId = window.setInterval(probeConnectivity, 15000);
+    const handleFocus = () => {
+      void probeConnectivity();
+    };
+    window.addEventListener('focus', handleFocus);
+
+    return () => {
+      disposed = true;
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', handleFocus);
+    };
+  }, [isBrowserOnline, tilesReachable]);
+
+  const connectivityMode = resolveAutoMapMode({
+    isBrowserOnline,
+    tilesReachable,
+  });
+
+  const handleTileHealthChange = useCallback((hasTileIssue: boolean) => {
+    if (hasTileIssue) {
+      setTilesReachable(false);
+    }
+  }, []);
 
   const selectionSignature = `${selectedDepts.join('|')}::${selectedCommunes.join('|')}`;
   useEffect(() => {
@@ -217,11 +239,11 @@ export function InteractiveGeoMap({
 
   return (
     <div className={`flex flex-col w-full ${heightClass}`}>
-      {/* Scope, Online/Offline Switcher & Recenter Toolbar */}
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-1.5 min-w-0">
-        <div className="flex items-center gap-1.5 min-w-0">
+      {/* Scope & Recenter Toolbar */}
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <div
-            className="inline-flex items-center gap-0.5 bg-slate-100 border border-slate-200 rounded-lg p-0.5 shrink-0"
+            className="inline-flex items-center gap-1 oni-surface-sub rounded-lg p-0.5 shrink-0"
             role="group"
             aria-label="Portée géographique"
           >
@@ -233,11 +255,11 @@ export function InteractiveGeoMap({
                 setManualScope('world');
               }}
               aria-pressed={!hasTerritoryFilter && effectiveScope === 'world'}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 manualScope === 'world' ||
                 (!hasTerritoryFilter && effectiveScope === 'world')
-                  ? 'bg-[#000863] text-white shadow-xs'
-                  : 'bg-transparent text-slate-600 hover:text-[#000863]'
+                  ? 'oni-theme-primary-bg text-white shadow-xs'
+                  : 'bg-transparent oni-muted hover:opacity-80'
               }`}
             >
               <Globe2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -251,11 +273,11 @@ export function InteractiveGeoMap({
                 setManualScope('haiti');
               }}
               aria-pressed={!hasTerritoryFilter && effectiveScope === 'haiti'}
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                 manualScope === 'haiti' ||
                 (!hasTerritoryFilter && effectiveScope === 'haiti')
-                  ? 'bg-[#000863] text-white shadow-xs'
-                  : 'bg-transparent text-slate-600 hover:text-[#000863]'
+                  ? 'oni-theme-primary-bg text-white shadow-xs'
+                  : 'bg-transparent oni-muted hover:opacity-80'
               }`}
             >
               <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -266,70 +288,33 @@ export function InteractiveGeoMap({
           {hasTerritoryFilter && manualScope === null && (
             <span
               data-testid={`${testId}-focus-badge`}
-              className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-[#000863] text-[11px] font-semibold min-w-0 max-w-[140px]"
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-md oni-surface-sub oni-heading text-[11px] font-semibold min-w-0 max-w-full"
               title={cameraPlan.focusLabel}
             >
-              <ZoomIn className="w-3 h-3 text-[#F37321] shrink-0" aria-hidden="true" />
+              <ZoomIn className="w-3 h-3 text-[var(--oni-accent)] shrink-0" aria-hidden="true" />
               <span className="truncate">{cameraPlan.focusLabel}</span>
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <div
-            className="inline-flex items-center gap-0.5 bg-slate-100 border border-slate-200 rounded-lg p-0.5 shrink-0"
-            role="group"
-            aria-label="Mode de carte"
-          >
-            <button
-              type="button"
-              data-testid={`${testId}-mode-online`}
-              onClick={() => handleSelectConnectivityMode('online')}
-              aria-pressed={connectivityMode === 'online'}
-              title="Carte en ligne (OpenStreetMap / Esri)"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                connectivityMode === 'online'
-                  ? 'bg-[#000863] text-white shadow-xs'
-                  : 'bg-transparent text-slate-600 hover:text-[#000863]'
-              }`}
-            >
-              <Wifi className="w-3 h-3 shrink-0" aria-hidden="true" />
-              En ligne
-            </button>
-            <button
-              type="button"
-              data-testid={`${testId}-mode-offline`}
-              onClick={() => handleSelectConnectivityMode('offline')}
-              aria-pressed={connectivityMode === 'offline'}
-              title="Carte vectorielle locale sans internet"
-              className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                connectivityMode === 'offline'
-                  ? 'bg-[#000863] text-white shadow-xs'
-                  : 'bg-transparent text-slate-600 hover:text-[#000863]'
-              }`}
-            >
-              <WifiOff className="w-3 h-3 shrink-0" aria-hidden="true" />
-              Hors ligne
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={handleRecenter}
-            aria-label="Recentrer la carte"
-            title="Recentrer la carte"
-            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-[#000863] text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <LocateFixed className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-            <span className="hidden sm:inline">Recentrer</span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={handleRecenter}
+          aria-label="Recentrer la carte"
+          title="Recentrer la carte"
+          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg oni-card hover:opacity-85 oni-heading text-[11px] font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+        >
+          <LocateFixed className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          Recentrer
+        </button>
       </div>
 
       {/* Map Canvas */}
       <div
         data-testid={testId}
-        data-map-engine={connectivityMode === 'online' ? 'leaflet-osm' : 'echarts-offline'}
+        data-map-engine={
+          connectivityMode === 'online' ? 'leaflet-osm' : 'echarts-offline'
+        }
         data-connectivity-mode={connectivityMode}
         data-basemap={basemap}
         data-zoom-mode={cameraPlan.mode}
@@ -340,7 +325,11 @@ export function InteractiveGeoMap({
         data-bureau-count={String(bureauCount)}
         role="region"
         aria-label={ariaLabel}
-        className="relative flex-1 min-h-[240px] w-full rounded-lg overflow-hidden border border-slate-200 bg-slate-100"
+        className="relative flex-1 min-h-[240px] w-full rounded-lg overflow-hidden border"
+        style={{
+          borderColor: 'var(--oni-border)',
+          backgroundColor: 'var(--oni-surface-alt)',
+        }}
       >
         {connectivityMode === 'online' ? (
           <OnlineLeafletMap
@@ -354,7 +343,7 @@ export function InteractiveGeoMap({
             onSelectPoint={handleFocusPoint}
             onFilterPoint={handleFilterPoint}
             onZoomChange={setLiveZoom}
-            onTileHealthChange={setTileHasIssue}
+            onTileHealthChange={handleTileHealthChange}
           />
         ) : (
           <OfflineVectorMap
@@ -371,57 +360,35 @@ export function InteractiveGeoMap({
           />
         )}
 
-        {/* Top-left map canvas overlay */}
-        {connectivityMode === 'online' ? (
-          <div className="absolute top-2.5 left-2.5 z-[400] flex flex-wrap items-center gap-1.5 max-w-[calc(100%-20px)]">
-            <div
-              className="inline-flex items-center gap-0.5 rounded-lg bg-white/95 backdrop-blur-xs border border-slate-200 shadow-sm p-0.5"
-              role="group"
-              aria-label="Fond de carte"
-            >
-              <Layers className="w-3 h-3 text-slate-400 mx-1 shrink-0" aria-hidden="true" />
-              {(Object.keys(ONLINE_BASEMAPS) as BasemapId[]).map((id) => (
-                <button
-                  key={id}
-                  type="button"
-                  onClick={() => setBasemap(id)}
-                  aria-pressed={basemap === id}
-                  className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                    basemap === id
-                      ? 'bg-[#000863] text-white'
-                      : 'text-slate-600 hover:text-[#000863] hover:bg-slate-100'
-                  }`}
-                >
-                  {ONLINE_BASEMAPS[id].label}
-                </button>
-              ))}
-            </div>
-
-            {tileHasIssue && (
-              <button
-                type="button"
-                data-testid={`${testId}-tile-fallback`}
-                onClick={() => handleSelectConnectivityMode('offline')}
-                className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-50/95 border border-amber-300 text-amber-900 shadow-sm text-[10px] font-semibold hover:bg-amber-100 transition-colors cursor-pointer"
-              >
-                <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" aria-hidden="true" />
-                <span>Tuiles inaccessibles · Passer hors ligne</span>
-              </button>
-            )}
-          </div>
-        ) : (
+        {/* Basemap style selector shown only when online map is active */}
+        {connectivityMode === 'online' && (
           <div
-            data-testid={`${testId}-offline-badge`}
-            className="absolute top-2.5 left-2.5 z-10 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/95 backdrop-blur-xs border border-slate-200 shadow-sm text-[10px] font-semibold text-[#000863]"
+            className="absolute top-2.5 left-2.5 z-[400] inline-flex items-center gap-0.5 rounded-lg bg-white/95 backdrop-blur-xs border border-slate-200 shadow-sm p-0.5"
+            role="group"
+            aria-label="Fond de carte"
           >
-            <HardDrive className="w-3 h-3 text-[#F37321] shrink-0" aria-hidden="true" />
-            <span>Carte locale · Hors ligne</span>
+            <Layers className="w-3 h-3 text-slate-400 mx-1 shrink-0" aria-hidden="true" />
+            {(Object.keys(ONLINE_BASEMAPS) as BasemapId[]).map((id) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setBasemap(id)}
+                aria-pressed={basemap === id}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  basemap === id
+                    ? 'bg-[#000863] text-white'
+                    : 'text-slate-600 hover:text-[#000863] hover:bg-slate-100'
+                }`}
+              >
+                {ONLINE_BASEMAPS[id].label}
+              </button>
+            ))}
           </div>
         )}
       </div>
 
       {footerContent && (
-        <div className="mt-2 px-1 text-[11px] font-medium text-slate-600">
+        <div className="mt-2 px-1 text-[11px] font-medium oni-muted">
           {footerContent}
         </div>
       )}

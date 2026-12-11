@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: ${PGPASSWORD:-postgres}
       POSTGRES_DB: ${PGDATABASE:-oni_dashboard}
     ports:
-      - "${PGPORT:-5432}:5432"
+      - "127.0.0.1:${PGPORT:-5432}:5432"
     volumes:
       - oni_pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -38,8 +38,9 @@ services:
       PGDATABASE: ${PGDATABASE:-oni_dashboard}
       DATABASE_URL: postgres://${PGUSER:-postgres}:${PGPASSWORD:-postgres}@postgres:5432/${PGDATABASE:-oni_dashboard}
       APP_URL: ${APP_URL:-http://localhost:3000}
-      VITE_GOOGLE_MAPS_API_KEY: ${VITE_GOOGLE_MAPS_API_KEY:-}
-      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSCODE: ${ADMIN_PASSCODE:-}
+      STRICT_FRAME_PROTECTION: ${STRICT_FRAME_PROTECTION:-true}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
       interval: 30s

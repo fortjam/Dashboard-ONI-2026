@@ -410,12 +410,33 @@ export function OfflineVectorMap({
     instance.on('click', handleClick);
     instance.on('georoam', handleGeoRoam);
 
-    const observer = new ResizeObserver(() => {
-      instance.resize();
+    let rafId: number | null = null;
+    let lastWidth = el.clientWidth;
+    let lastHeight = el.clientHeight;
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      const nextWidth = entry ? Math.round(entry.contentRect.width) : el.clientWidth;
+      const nextHeight = entry ? Math.round(entry.contentRect.height) : el.clientHeight;
+      if (nextWidth === lastWidth && nextHeight === lastHeight) return;
+      lastWidth = nextWidth;
+      lastHeight = nextHeight;
+
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        if (!instance.isDisposed()) {
+          instance.resize();
+        }
+      });
     });
     observer.observe(el);
 
     return () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
       observer.disconnect();
       instance.off('click', handleClick);
       instance.off('georoam', handleGeoRoam);

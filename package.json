@@ -9,7 +9,12 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "db:push": "drizzle-kit push --config=src/db/drizzle.config.ts",
+    "db:studio": "drizzle-kit studio --config=src/db/drizzle.config.ts",
+    "setup:local": "tsx scripts/setup-local.ts",
+    "start:local": "npm run setup:local && npm run build && npm start",
+    "test": "tsx --test src/utils/*.test.ts src/db/*.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

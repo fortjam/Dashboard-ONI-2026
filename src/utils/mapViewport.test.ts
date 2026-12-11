@@ -5,7 +5,7 @@ import {
   computeMapCameraPlan,
   computeOfflineGeoViewport,
   HAITI_CENTER,
-  resolveInitialMapMode,
+  resolveAutoMapMode,
   WORLD_CENTER,
   type GeoMapPoint,
 } from './mapViewport';
@@ -172,12 +172,11 @@ test('manual Haiti scope returns Haiti center when no territory filter is active
   assert.deepEqual(plan.center, HAITI_CENTER);
 });
 
-test('resolveInitialMapMode respects saved offline preference and browser connectivity', () => {
-  assert.equal(resolveInitialMapMode('offline', true), 'offline');
-  assert.equal(resolveInitialMapMode('online', true), 'online');
-  assert.equal(resolveInitialMapMode('online', false), 'offline');
-  assert.equal(resolveInitialMapMode(null, true), 'online');
-  assert.equal(resolveInitialMapMode(null, false), 'offline');
+test('resolveAutoMapMode automatically selects online only when browser is online and tiles are reachable', () => {
+  assert.equal(resolveAutoMapMode({ isBrowserOnline: true, tilesReachable: true }), 'online');
+  assert.equal(resolveAutoMapMode({ isBrowserOnline: false, tilesReachable: true }), 'offline');
+  assert.equal(resolveAutoMapMode({ isBrowserOnline: true, tilesReachable: false }), 'offline');
+  assert.equal(resolveAutoMapMode({ isBrowserOnline: false, tilesReachable: false }), 'offline');
 });
 
 test('computeOfflineGeoViewport selects Haiti GeoJSON for domestic scopes and World GeoJSON for global/diaspora', () => {

@@ -20,7 +20,11 @@ interface LivraisonImportPanelProps {
   onImportSuccess: () => Promise<void> | void;
 }
 
-type ImportKind = 'livraisons' | 'inscriptions';
+type ImportKind =
+  | 'livraisons'
+  | 'inscriptions'
+  | 'inscriptions-age-sexe'
+  | 'livraisons-age-sexe';
 type ImportMode = 'replace' | 'add';
 
 const MAX_CLIENT_FILE_BYTES = 8 * 1024 * 1024;
@@ -46,6 +50,25 @@ const INSCRIPTION_HEADERS = [
   'HOMME',
   'TOTAL',
 ];
+const AGE_SEX_HEADERS = ['trancher_age', 'sexe', 'quantite'];
+
+function formatBatchTypeLabel(type: ImportBatchDto['importType']): {
+  label: string;
+  color: string;
+} {
+  switch (type) {
+    case 'livraisons':
+      return { label: 'Livraisons', color: '#15803D' };
+    case 'inscriptions_age_sexe':
+      return { label: 'Inscriptions Âge/Sexe', color: '#0EA5E9' };
+    case 'livraisons_age_sexe':
+      return { label: 'Livraisons Âge/Sexe', color: '#10B981' };
+    case 'bureaus':
+      return { label: 'Bureaux', color: '#F37321' };
+    default:
+      return { label: 'Inscriptions', color: '#1E73E8' };
+  }
+}
 
 export function LivraisonImportPanel({
   isAuthenticated,
@@ -53,8 +76,12 @@ export function LivraisonImportPanel({
   onRequireSignIn,
   onImportSuccess,
 }: LivraisonImportPanelProps) {
-  const [livraisonMode, setLivraisonMode] = useState<ImportMode>('replace');
-  const [inscriptionMode, setInscriptionMode] = useState<ImportMode>('replace');
+  const [modes, setModes] = useState<Record<ImportKind, ImportMode>>({
+    livraisons: 'replace',
+    inscriptions: 'replace',
+    'inscriptions-age-sexe': 'replace',
+    'livraisons-age-sexe': 'replace',
+  });
   const [uploadingKind, setUploadingKind] = useState<ImportKind | null>(null);
   const [feedback, setFeedback] = useState<{
     type: 'success' | 'error';
@@ -63,8 +90,12 @@ export function LivraisonImportPanel({
   } | null>(null);
   const [batches, setBatches] = useState<ImportBatchDto[]>([]);
 
-  const livraisonInputRef = useRef<HTMLInputElement | null>(null);
-  const inscriptionInputRef = useRef<HTMLInputElement | null>(null);
+  const inputRefs = useRef<Record<ImportKind, HTMLInputElement | null>>({
+    livraisons: null,
+    inscriptions: null,
+    'inscriptions-age-sexe': null,
+    'livraisons-age-sexe': null,
+  });
 
   const loadBatches = useCallback(async () => {
     if (!isAuthenticated) {
@@ -75,6 +106,7 @@ export function LivraisonImportPanel({
     if (!token) return;
     try {
       const res = await fetch('/api/import/batches', {
+        cache: 'no-store',
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) return;
@@ -127,7 +159,7 @@ export function LivraisonImportPanel({
 
       const buffer = await file.arrayBuffer();
       const fileBase64 = arrayBufferToBase64(buffer);
-      const mode = kind === 'livraisons' ? livraisonMode : inscriptionMode;
+      const mode = modes[kind];
 
       const res = await fetch(`/api/import/${kind}`, {
         method: 'POST',
@@ -149,17 +181,25 @@ export function LivraisonImportPanel({
 
       if (!res.ok || !payload.batch) {
         throw new Error(
-          payload.error || 'Échec de l\'importation du fichier dans PostgreSQL.'
+          payload.error || "Échec de l'importation du fichier dans PostgreSQL."
         );
       }
 
       const b = payload.batch;
+      let successMsg = '';
+      if (kind === 'livraisons') {
+        successMsg = `Import Livraisons réussi (${b.fileName}) : ${b.rowsProcessed} ligne(s), ${b.communesAffected} commune(s), ${formatIntegerCount(b.totalQuantity)} cartes livrées.`;
+      } else if (kind === 'inscriptions') {
+        successMsg = `Import Inscriptions réussi (${b.fileName}) : ${b.rowsProcessed} ligne(s), ${b.communesAffected} commune(s), ${formatIntegerCount(b.totalQuantity)} inscrits.`;
+      } else if (kind === 'inscriptions-age-sexe') {
+        successMsg = `Import Inscriptions Âge & Sexe réussi (${b.fileName}) : ${b.rowsProcessed} ligne(s), ${b.communesAffected} tranche(s) d'âge, ${formatIntegerCount(b.totalQuantity)} inscrits.`;
+      } else {
+        successMsg = `Import Livraisons Âge & Sexe réussi (${b.fileName}) : ${b.rowsProcessed} ligne(s), ${b.communesAffected} tranche(s) d'âge, ${formatIntegerCount(b.totalQuantity)} cartes livrées.`;
+      }
+
       setFeedback({
         type: 'success',
-        message:
-          kind === 'livraisons'
-            ? `Import Livraisons réussi (${b.fileName}) : ${b.rowsProcessed} ligne(s), ${b.communesAffected} commune(s), ${formatIntegerCount(b.totalQuantity)} cartes livrées.`
-            : `Import Inscriptions réussi (${b.fileName}) : ${b.rowsProcessed} ligne(s), ${b.communesAffected} commune(s), ${formatIntegerCount(b.totalQuantity)} inscrits.`,
+        message: successMsg,
         warnings: b.warnings,
       });
 
@@ -170,33 +210,157 @@ export function LivraisonImportPanel({
         message:
           err instanceof Error
             ? err.message
-            : 'Erreur lors de l\'envoi du fichier.',
+            : "Erreur lors de l'envoi du fichier.",
       });
     } finally {
       setUploadingKind(null);
-      if (kind === 'livraisons' && livraisonInputRef.current) {
-        livraisonInputRef.current.value = '';
-      }
-      if (kind === 'inscriptions' && inscriptionInputRef.current) {
-        inscriptionInputRef.current.value = '';
+      const el = inputRefs.current[kind];
+      if (el) {
+        el.value = '';
       }
     }
   };
+
+  const renderCard = (opts: {
+    kind: ImportKind;
+    badge: string;
+    title: string;
+    accentColor: string;
+    headers: string[];
+    replaceLabel: string;
+    buttonLabel: string;
+    testId: string;
+  }) => (
+    <div
+      key={opts.kind}
+      className="oni-surface-sub rounded-xl p-4 flex flex-col justify-between gap-3"
+    >
+      <div className="space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div
+              className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider"
+              style={{ color: opts.accentColor }}
+            >
+              <span
+                className="w-2 h-2 rounded-sm"
+                style={{ backgroundColor: opts.accentColor }}
+                aria-hidden="true"
+              />
+              {opts.badge}
+            </div>
+            <h3 className="font-display text-sm font-bold oni-heading mt-0.5">
+              {opts.title}
+            </h3>
+          </div>
+
+          <a
+            href={`/api/import/template/${opts.kind}`}
+            download={`modele-oni-${opts.kind}.xlsx`}
+            className="inline-flex items-center gap-1 text-[11px] font-semibold oni-heading hover:opacity-80 oni-input px-2.5 py-1.5 rounded-lg shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" aria-hidden="true" />
+            Modèle .xlsx
+          </a>
+        </div>
+
+        <div>
+          <div className="text-[11px] font-semibold oni-muted mb-1.5">
+            En-têtes attendues :
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {opts.headers.map((h) => (
+              <code
+                key={h}
+                className="px-2 py-0.5 rounded oni-card text-[11px] font-mono-num font-semibold oni-heading"
+              >
+                {h}
+              </code>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      <div
+        className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-2 border-t"
+        style={{ borderColor: 'var(--oni-border)' }}
+      >
+        <select
+          aria-label={`Mode d'importation ${opts.title}`}
+          value={modes[opts.kind]}
+          onChange={(e) =>
+            setModes((prev) => ({
+              ...prev,
+              [opts.kind]: e.target.value as ImportMode,
+            }))
+          }
+          disabled={uploadingKind !== null}
+          className="px-2.5 py-2 text-xs font-medium oni-input rounded-lg focus:outline-none"
+        >
+          <option value="replace">{opts.replaceLabel}</option>
+          <option value="add">Ajouter au cumul</option>
+        </select>
+
+        {isAuthenticated ? (
+          <label
+            className={`flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold text-white whitespace-nowrap transition-colors ${
+              uploadingKind !== null
+                ? 'bg-slate-400 cursor-wait'
+                : 'hover:opacity-90 cursor-pointer'
+            }`}
+            style={
+              uploadingKind === null
+                ? { backgroundColor: opts.accentColor }
+                : undefined
+            }
+          >
+            <Upload className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>
+              {uploadingKind === opts.kind
+                ? 'Importation en cours...'
+                : opts.buttonLabel}
+            </span>
+            <input
+              ref={(el) => {
+                inputRefs.current[opts.kind] = el;
+              }}
+              type="file"
+              accept=".xlsx,.csv"
+              data-testid={opts.testId}
+              aria-label={`${opts.title} (.xlsx ou .csv)`}
+              disabled={uploadingKind !== null}
+              onChange={(e) => handleFileUpload(opts.kind, e.target.files?.[0])}
+              className="sr-only"
+            />
+          </label>
+        ) : (
+          <button
+            type="button"
+            onClick={onRequireSignIn}
+            className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold oni-card oni-heading transition-colors cursor-pointer"
+          >
+            <Lock className="w-3.5 h-3.5" aria-hidden="true" />
+            Se connecter pour importer
+          </button>
+        )}
+      </div>
+    </div>
+  );
 
   return (
     <section
       aria-label="Importation de fichiers Excel et CSV"
       data-testid="livraison-import-panel"
-      className="bg-white border border-slate-200 rounded-xl p-4 sm:p-5 space-y-4"
+      className="oni-card p-4 sm:p-5 space-y-4"
     >
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
         <div>
-          <h2 className="font-display text-base font-bold text-[#000863] flex items-center gap-2">
+          <h2 className="font-display text-base font-bold oni-heading flex items-center gap-2">
             <FileSpreadsheet className="w-4 h-4 text-[#F37321]" aria-hidden="true" />
             Importation Excel / CSV vers PostgreSQL
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Chargez vos fichiers Livraisons et Inscriptions pour actualiser les données dans PostgreSQL.
+          <p className="text-xs oni-muted mt-0.5">
+            Chargez vos fichiers territoriaux et démographiques (tranches d&apos;âge &amp; sexe) pour actualiser le portail.
           </p>
         </div>
 
@@ -205,7 +369,7 @@ export function LivraisonImportPanel({
             type="button"
             onClick={onRequireSignIn}
             data-testid="import-require-signin-btn"
-            className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-[#000863] hover:bg-[#09127A] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg oni-theme-primary-bg text-xs font-semibold transition-colors cursor-pointer shrink-0"
           >
             <Lock className="w-3.5 h-3.5" aria-hidden="true" />
             Connexion Admin requise
@@ -242,252 +406,106 @@ export function LivraisonImportPanel({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        {/* Card 1: Livraisons */}
-        <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/60 flex flex-col justify-between gap-3">
-          <div className="space-y-2.5">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#15803D]">
-                  <span className="w-2 h-2 rounded-sm bg-[#548235]" aria-hidden="true" />
-                  Fichier 1 · Livraisons
-                </div>
-                <h3 className="font-display text-sm font-bold text-[#000863] mt-0.5">
-                  Cartes Remises par Commune
-                </h3>
-              </div>
+        {renderCard({
+          kind: 'livraisons',
+          badge: 'Fichier 1 · Livraisons',
+          title: 'Cartes Remises par Commune',
+          accentColor: '#15803D',
+          headers: LIVRAISON_HEADERS,
+          replaceLabel: 'Remplacer toutes les livraisons',
+          buttonLabel: 'Importer Livraisons (.xlsx / .csv)',
+          testId: 'import-livraisons-input',
+        })}
 
-              <a
-                href="/api/import/template/livraisons"
-                download="modele-oni-livraisons.xlsx"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#000863] hover:text-[#F37321] border border-slate-200 bg-white px-2.5 py-1.5 rounded-lg shrink-0"
-              >
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                Modèle .xlsx
-              </a>
-            </div>
+        {renderCard({
+          kind: 'inscriptions',
+          badge: 'Fichier 2 · Inscriptions',
+          title: 'Enrôlements Biométriques par Commune',
+          accentColor: '#1E73E8',
+          headers: INSCRIPTION_HEADERS,
+          replaceLabel: 'Remplacer toutes les inscriptions',
+          buttonLabel: 'Importer Inscriptions (.xlsx / .csv)',
+          testId: 'import-inscriptions-input',
+        })}
 
-            <div>
-              <div className="text-[11px] font-semibold text-slate-600 mb-1.5">
-                En-têtes attendues :
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {LIVRAISON_HEADERS.map((h) => (
-                  <code
-                    key={h}
-                    className="px-2 py-0.5 rounded bg-[#548235]/10 border border-[#548235]/30 text-[#1E4620] text-[11px] font-mono-num font-semibold"
-                  >
-                    {h}
-                  </code>
-                ))}
-              </div>
-            </div>
-          </div>
+        {renderCard({
+          kind: 'inscriptions-age-sexe',
+          badge: "Fichier 3 · Inscriptions Âge & Sexe",
+          title: "Inscriptions par Tranche d'Âge et Sexe",
+          accentColor: '#0284C7',
+          headers: AGE_SEX_HEADERS,
+          replaceLabel: "Remplacer les inscriptions âge/sexe",
+          buttonLabel: "Importer Inscriptions (.xlsx / .csv)",
+          testId: 'import-inscriptions-age-sexe-input',
+        })}
 
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-2 border-t border-slate-200/80">
-            <select
-              aria-label="Mode d'importation Livraisons"
-              value={livraisonMode}
-              onChange={(e) => setLivraisonMode(e.target.value as ImportMode)}
-              disabled={uploadingKind !== null}
-              className="px-2.5 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg text-[#000863] focus:outline-none focus:ring-2 focus:ring-[#15803D]"
-            >
-              <option value="replace">Remplacer toutes les livraisons</option>
-              <option value="add">Ajouter au cumul</option>
-            </select>
-
-            {isAuthenticated ? (
-              <label
-                className={`flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold text-white transition-colors ${
-                  uploadingKind !== null
-                    ? 'bg-slate-400 cursor-wait'
-                    : 'bg-[#15803D] hover:bg-[#166534] cursor-pointer'
-                }`}
-              >
-                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>
-                  {uploadingKind === 'livraisons'
-                    ? 'Importation en cours...'
-                    : 'Importer Livraisons (.xlsx / .csv)'}
-                </span>
-                <input
-                  ref={livraisonInputRef}
-                  type="file"
-                  accept=".xlsx,.csv"
-                  data-testid="import-livraisons-input"
-                  aria-label="Importer le fichier Livraisons (.xlsx ou .csv)"
-                  disabled={uploadingKind !== null}
-                  onChange={(e) => handleFileUpload('livraisons', e.target.files?.[0])}
-                  className="sr-only"
-                />
-              </label>
-            ) : (
-              <button
-                type="button"
-                onClick={onRequireSignIn}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-[#000863] transition-colors cursor-pointer"
-              >
-                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                Se connecter pour importer
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Card 2: Inscriptions */}
-        <div className="border border-slate-200 rounded-xl p-4 bg-slate-50/60 flex flex-col justify-between gap-3">
-          <div className="space-y-2.5">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#000863]">
-                  <span className="w-2 h-2 rounded-sm bg-[#000863]" aria-hidden="true" />
-                  Fichier 2 · Inscriptions
-                </div>
-                <h3 className="font-display text-sm font-bold text-[#000863] mt-0.5">
-                  Enrôlements Biométriques par Commune
-                </h3>
-              </div>
-
-              <a
-                href="/api/import/template/inscriptions"
-                download="modele-oni-inscriptions.xlsx"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#000863] hover:text-[#F37321] border border-slate-200 bg-white px-2.5 py-1.5 rounded-lg shrink-0"
-              >
-                <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                Modèle .xlsx
-              </a>
-            </div>
-
-            <div>
-              <div className="text-[11px] font-semibold text-slate-600 mb-1.5">
-                En-têtes attendues :
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {INSCRIPTION_HEADERS.map((h) => (
-                  <code
-                    key={h}
-                    className="px-2 py-0.5 rounded bg-[#000863]/8 border border-[#000863]/20 text-[#000863] text-[11px] font-mono-num font-semibold"
-                  >
-                    {h}
-                  </code>
-                ))}
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 pt-2 border-t border-slate-200/80">
-            <select
-              aria-label="Mode d'importation Inscriptions"
-              value={inscriptionMode}
-              onChange={(e) => setInscriptionMode(e.target.value as ImportMode)}
-              disabled={uploadingKind !== null}
-              className="px-2.5 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg text-[#000863] focus:outline-none focus:ring-2 focus:ring-[#000863]"
-            >
-              <option value="replace">Remplacer toutes les inscriptions</option>
-              <option value="add">Ajouter au cumul</option>
-            </select>
-
-            {isAuthenticated ? (
-              <label
-                className={`flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold text-white transition-colors ${
-                  uploadingKind !== null
-                    ? 'bg-slate-400 cursor-wait'
-                    : 'bg-[#000863] hover:bg-[#09127A] cursor-pointer'
-                }`}
-              >
-                <Upload className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>
-                  {uploadingKind === 'inscriptions'
-                    ? 'Importation en cours...'
-                    : 'Importer Inscriptions (.xlsx / .csv)'}
-                </span>
-                <input
-                  ref={inscriptionInputRef}
-                  type="file"
-                  accept=".xlsx,.csv"
-                  data-testid="import-inscriptions-input"
-                  aria-label="Importer le fichier Inscriptions (.xlsx ou .csv)"
-                  disabled={uploadingKind !== null}
-                  onChange={(e) => handleFileUpload('inscriptions', e.target.files?.[0])}
-                  className="sr-only"
-                />
-              </label>
-            ) : (
-              <button
-                type="button"
-                onClick={onRequireSignIn}
-                className="flex-1 inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold bg-slate-200 hover:bg-slate-300 text-[#000863] transition-colors cursor-pointer"
-              >
-                <Lock className="w-3.5 h-3.5" aria-hidden="true" />
-                Se connecter pour importer
-              </button>
-            )}
-          </div>
-        </div>
+        {renderCard({
+          kind: 'livraisons-age-sexe',
+          badge: "Fichier 4 · Livraisons Âge & Sexe",
+          title: "Livraisons par Tranche d'Âge et Sexe",
+          accentColor: '#059669',
+          headers: AGE_SEX_HEADERS,
+          replaceLabel: "Remplacer les livraisons âge/sexe",
+          buttonLabel: "Importer Livraisons (.xlsx / .csv)",
+          testId: 'import-livraisons-age-sexe-input',
+        })}
       </div>
 
       {isAuthenticated && batches.length > 0 && (
-        <div className="pt-2 border-t border-slate-200">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[#000863] mb-2">
-            <History className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+        <div
+          className="pt-3 border-t"
+          style={{ borderColor: 'var(--oni-border)' }}
+        >
+          <div className="flex items-center gap-1.5 text-xs font-bold oni-heading mb-2">
+            <History className="w-3.5 h-3.5 oni-muted" aria-hidden="true" />
             Derniers imports enregistrés
           </div>
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+          <div className="overflow-x-auto oni-table-wrap">
             <table
               className="w-full text-left border-collapse text-xs"
               data-testid="import-batches-table"
             >
-              <thead className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600 font-semibold">
+              <thead className="oni-table-head text-[11px] font-semibold">
                 <tr>
                   <th className="py-2 px-3">Type</th>
                   <th className="py-2 px-3">Fichier</th>
                   <th className="py-2 px-3">Mode</th>
-                  <th className="py-2 px-3 text-right">Communes</th>
+                  <th className="py-2 px-3 text-right">Zones / Tranches</th>
                   <th className="py-2 px-3 text-right">Volume</th>
                   <th className="py-2 px-3 text-right">Date</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {batches.slice(0, 6).map((b) => (
-                  <tr key={b.id} className="hover:bg-slate-50/80">
-                    <td className="py-2 px-3 font-semibold whitespace-nowrap">
-                      <span
-                        className={
-                          b.importType === 'livraisons'
-                            ? 'text-[#15803D]'
-                            : b.importType === 'bureaus'
-                            ? 'text-[#F37321]'
-                            : 'text-[#000863]'
-                        }
-                      >
-                        {b.importType === 'livraisons'
-                          ? 'Livraisons'
-                          : b.importType === 'bureaus'
-                          ? 'Bureaux'
-                          : 'Inscriptions'}
-                      </span>
-                    </td>
-                    <td className="py-2 px-3 text-slate-700 truncate max-w-[200px]">
-                      {b.fileName}
-                    </td>
-                    <td className="py-2 px-3 text-slate-500 whitespace-nowrap">
-                      {b.mode === 'add' ? 'Cumul' : 'Remplacement'}
-                    </td>
-                    <td className="py-2 px-3 text-right font-tabular text-slate-700">
-                      {b.communesAffected}
-                    </td>
-                    <td className="py-2 px-3 text-right font-tabular font-semibold text-[#000863]">
-                      {formatIntegerCount(b.totalQuantity)}
-                    </td>
-                    <td className="py-2 px-3 text-right font-mono-num text-[11px] text-slate-500 whitespace-nowrap">
-                      {new Date(b.createdAt).toLocaleString('fr-FR', {
-                        day: '2-digit',
-                        month: '2-digit',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
-                    </td>
-                  </tr>
-                ))}
+              <tbody className="oni-table-divide">
+                {batches.slice(0, 8).map((b) => {
+                  const meta = formatBatchTypeLabel(b.importType);
+                  return (
+                    <tr key={b.id} className="oni-table-row">
+                      <td className="py-2 px-3 font-semibold whitespace-nowrap">
+                        <span style={{ color: meta.color }}>{meta.label}</span>
+                      </td>
+                      <td className="py-2 px-3 oni-heading truncate max-w-[200px]">
+                        {b.fileName}
+                      </td>
+                      <td className="py-2 px-3 oni-muted whitespace-nowrap">
+                        {b.mode === 'add' ? 'Cumul' : 'Remplacement'}
+                      </td>
+                      <td className="py-2 px-3 text-right font-tabular oni-heading">
+                        {b.communesAffected}
+                      </td>
+                      <td className="py-2 px-3 text-right font-tabular font-semibold oni-heading">
+                        {formatIntegerCount(b.totalQuantity)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono-num text-[11px] oni-muted whitespace-nowrap">
+                        {new Date(b.createdAt).toLocaleString('fr-FR', {
+                          day: '2-digit',
+                          month: '2-digit',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

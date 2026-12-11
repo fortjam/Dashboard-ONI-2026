@@ -355,15 +355,36 @@ export function OnlineLeafletMap({
     };
     map.on('zoomend', syncZoom);
 
+    let rafId: number | null = null;
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
-      resizeObserver = new ResizeObserver(() => {
-        map.invalidateSize({ pan: false });
+      let lastWidth = el.clientWidth;
+      let lastHeight = el.clientHeight;
+      resizeObserver = new ResizeObserver((entries) => {
+        const entry = entries[0];
+        const nextWidth = entry ? Math.round(entry.contentRect.width) : el.clientWidth;
+        const nextHeight = entry ? Math.round(entry.contentRect.height) : el.clientHeight;
+        if (nextWidth === lastWidth && nextHeight === lastHeight) return;
+        lastWidth = nextWidth;
+        lastHeight = nextHeight;
+
+        if (rafId !== null) {
+          cancelAnimationFrame(rafId);
+        }
+        rafId = requestAnimationFrame(() => {
+          rafId = null;
+          if (mapRef.current === map) {
+            map.invalidateSize({ pan: false });
+          }
+        });
       });
       resizeObserver.observe(el);
     }
 
     return () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+      }
       resizeObserver?.disconnect();
       map.off('zoomend', syncZoom);
       map.remove();

@@ -308,15 +308,15 @@ export function computeMapCameraPlan({
 }
 
 export type MapConnectivityMode = 'online' | 'offline';
-export const MAP_CONNECTIVITY_STORAGE_KEY = 'oni_map_connectivity_mode';
 
-export function resolveInitialMapMode(
-  savedMode: string | null | undefined,
-  isBrowserOnline: boolean
-): MapConnectivityMode {
-  if (savedMode === 'offline') return 'offline';
-  if (savedMode === 'online') return isBrowserOnline ? 'online' : 'offline';
-  return isBrowserOnline ? 'online' : 'offline';
+export function resolveAutoMapMode({
+  isBrowserOnline,
+  tilesReachable,
+}: {
+  isBrowserOnline: boolean;
+  tilesReachable: boolean;
+}): MapConnectivityMode {
+  return isBrowserOnline && tilesReachable ? 'online' : 'offline';
 }
 
 export interface OfflineGeoViewport {

@@ -131,6 +131,18 @@ export const customPages = pgTable('custom_pages', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const ageSexDemographics = pgTable('age_sex_demographics', {
+  id: serial('id').primaryKey(),
+  ageGroup: text('age_group').notNull().unique(),
+  femmeInscrits: integer('femme_inscrits').notNull().default(0),
+  hommeInscrits: integer('homme_inscrits').notNull().default(0),
+  femmeLivres: integer('femme_livres').notNull().default(0),
+  hommeLivres: integer('homme_livres').notNull().default(0),
+  sortOrder: integer('sort_order').notNull().default(0),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+
 export type UserRecord = typeof users.$inferSelect;
 export type SessionRecord = typeof sessions.$inferSelect;
 export type DepartementRecord = typeof departements.$inferSelect;

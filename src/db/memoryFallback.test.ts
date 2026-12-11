@@ -289,3 +289,67 @@ test('memoryResetAdminAccounts clears admin accounts and sessions so admin can b
   assert.equal(recreated.user.email, 'newadmin@oni.gouv.ht');
   assert.equal(memoryGetBootstrapStatus(false).needsInitialAdmin, false);
 });
+
+test('age-sex and loose commune imports mutate dashboard totals and demographics accurately', async () => {
+  const { memoryImportAgeSexBatch } = await import('./memoryFallback');
+  const { parseAgeSexRows } = await import('../utils/oniImport');
+
+  resetMemoryStoreForTests();
+
+  const parsedAgeInsc = parseAgeSexRows(
+    [
+      { trancher_age: '18-24', sexe: 'Femme', quantite: 50000 },
+      { trancher_age: '18-24', sexe: 'Homme', quantite: 45000 },
+    ],
+    'inscriptions_age_sexe'
+  );
+  memoryImportAgeSexBatch({
+    parsed: parsedAgeInsc,
+    mode: 'replace',
+    fileName: 'age-inscr.xlsx',
+    userUid: 'adm_1',
+    userEmail: 'admin@oni.gouv.ht',
+  });
+
+  const parsedAgeLiv = parseAgeSexRows(
+    [
+      { trancher_age: '18-24', sexe: 'Femme', quantite: 40000 },
+      { trancher_age: '18-24', sexe: 'Homme', quantite: 35000 },
+    ],
+    'livraisons_age_sexe'
+  );
+  memoryImportAgeSexBatch({
+    parsed: parsedAgeLiv,
+    mode: 'replace',
+    fileName: 'age-liv.xlsx',
+    userUid: 'adm_1',
+    userEmail: 'admin@oni.gouv.ht',
+  });
+
+  // Loose commune name ANSE A VEAU must update existing ANSE-A-VEAU without duplicating
+  const livLoose = parseLivraisonRows([
+    { 'Residence Department': 'NIPPES', 'Residence Commune': 'ANSE A VEAU', QTY: 9999 },
+  ]);
+  memoryImportLivraisonsBatch({
+    parsed: livLoose,
+    mode: 'replace',
+    fileName: 'loose.xlsx',
+    userUid: 'adm_1',
+    userEmail: 'admin@oni.gouv.ht',
+  });
+
+  const dash = memoryGetDashboardData();
+  const row18 = dash.summary.ageSexStats.find((r) => r.ageGroup === '18-24');
+  assert.ok(row18);
+  assert.equal(row18.femmeInscrits, 50000);
+  assert.equal(row18.femmeLivres, 40000);
+  assert.equal(row18.hommeInscrits, 45000);
+  assert.equal(row18.hommeLivres, 35000);
+
+  const anseMatches = dash.summary.communes.filter((c) =>
+    c.name.replace(/[\s-]/g, '').includes('ANSEAVEAU')
+  );
+  assert.equal(anseMatches.length, 1);
+  assert.equal(anseMatches[0].name, 'ANSE-A-VEAU');
+  assert.equal(anseMatches[0].totalLivres, 9999);
+});

@@ -1,3 +1,5 @@
+import { extractAgeSortOrder } from './oniMetrics.ts';
+
 export type ImportMode = 'replace' | 'add';
 
 export interface ParsedLivraisonItem {
@@ -43,8 +45,15 @@ export function normalizeHeaderName(raw: string): string {
     .replace(/^_+|_+$/g, '');
 }
 
-export function normalizeTerritoryText(raw: string): string {
+export function sanitizeImportedText(raw: string): string {
   return raw
+    .replace(/[\x00-\x1f\x7f<>]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function normalizeTerritoryText(raw: string): string {
+  return sanitizeImportedText(raw)
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toUpperCase()
@@ -111,10 +120,12 @@ const COMMUNE_ALIASES: Record<string, string> = {
   'FRANCE': 'FRANCE (PARIS)',
   'MONTREAL': 'CANADA (MONTREAL)',
   'CANADA': 'CANADA (MONTREAL)',
-  'SANTIAGO': 'CHILI (SANTIAGO)',
-  'CHILI': 'CHILI (SANTIAGO)',
-  'SAO PAULO': 'BRESIL (SAO PAULO)',
-  'BRESIL': 'BRESIL (SAO PAULO)',
+  'SANTIAGO': 'CHILI',
+  'CHILI (SANTIAGO)': 'CHILI',
+  'CHILI': 'CHILI',
+  'SAO PAULO': 'BRESIL',
+  'BRESIL (SAO PAULO)': 'BRESIL',
+  'BRESIL': 'BRESIL',
 };
 
 export function canonicalizeDepartement(raw: unknown): string {
@@ -605,7 +616,9 @@ export function parseBureauRows(
     }
 
     const map = buildNormalizedRowMap(rawRow);
-    const nameRaw = String(pickColumn(map, BUREAU_NAME_KEYS).value ?? '').trim();
+    const nameRaw = sanitizeImportedText(
+      String(pickColumn(map, BUREAU_NAME_KEYS).value ?? '')
+    );
     const deptRaw = pickColumn(map, BUREAU_DEPT_KEYS).value;
     const communeRaw = pickColumn(map, BUREAU_COMMUNE_KEYS).value;
 
@@ -627,21 +640,25 @@ export function parseBureauRows(
 
     const departementCode = canonicalizeDepartement(deptRaw);
     const communeName = canonicalizeCommune(communeRaw) || nameUpper;
-    const rawCode = String(pickColumn(map, BUREAU_ID_KEYS).value ?? '').trim();
+    const rawCode = sanitizeImportedText(
+      String(pickColumn(map, BUREAU_ID_KEYS).value ?? '')
+    );
     const code = (rawCode || buildFallbackBureauCode(departementCode, nameRaw, rowsRead + 1))
       .toUpperCase()
       .slice(0, 64);
 
     const address =
-      String(pickColumn(map, BUREAU_ADDRESS_KEYS).value ?? '').trim() ||
+      sanitizeImportedText(String(pickColumn(map, BUREAU_ADDRESS_KEYS).value ?? '')) ||
       communeName;
-    const operatingHours = String(
-      pickColumn(map, BUREAU_HOURS_KEYS).value ?? ''
-    ).trim();
-    const contactPerson = String(
-      pickColumn(map, BUREAU_CONTACT_KEYS).value ?? ''
-    ).trim();
-    const phone = String(pickColumn(map, BUREAU_PHONE_KEYS).value ?? '').trim();
+    const operatingHours = sanitizeImportedText(
+      String(pickColumn(map, BUREAU_HOURS_KEYS).value ?? '')
+    );
+    const contactPerson = sanitizeImportedText(
+      String(pickColumn(map, BUREAU_CONTACT_KEYS).value ?? '')
+    );
+    const phone = sanitizeImportedText(
+      String(pickColumn(map, BUREAU_PHONE_KEYS).value ?? '')
+    );
     const status = normalizeBureauStatus(
       pickColumn(map, BUREAU_STATUS_KEYS).value
     );
@@ -741,4 +758,231 @@ export function parseBureauRows(
     warnings: warnings.slice(0, 20),
   };
 }
+
+export type AgeSexImportKind = 'inscriptions_age_sexe' | 'livraisons_age_sexe';
+
+export interface ParsedAgeSexItem {
+  ageGroup: string;
+  femme: number;
+  homme: number;
+  total: number;
+  sortOrder: number;
+}
+
+export interface ParsedAgeSexResult {
+  kind: AgeSexImportKind;
+  items: ParsedAgeSexItem[];
+  rowsRead: number;
+  totalFemme: number;
+  totalHomme: number;
+  totalQty: number;
+  warnings: string[];
+}
+
+export function canonicalizeAgeGroup(raw: unknown): string {
+  const preTrimmed = String(raw ?? '').replace(/[\u0000-\u001F\u007F]/g, ' ').trim();
+  const lessMatch = preTrimmed.match(/^(?:<|moins\s+de)\s*(\d{1,3})(?:\s*ans?)?$/i);
+  if (lessMatch) {
+    return `<${lessMatch[1]}`;
+  }
+
+  const rawStr = sanitizeImportedText(preTrimmed);
+  const cleaned = normalizeTerritoryText(rawStr);
+  if (!cleaned) return '';
+
+  const rangeMatch = cleaned.match(
+    /^(\d{1,3})\s*(?:-|A|AU|TO|–|—)\s*(\d{1,3})(?:\s*ANS?)?$/
+  );
+  if (rangeMatch) {
+    return `${rangeMatch[1]}-${rangeMatch[2]}`;
+  }
+
+  const plusMatch = cleaned.match(
+    /^(\d{1,3})\s*(?:ANS\s*)?(?:\+|ET\s*\+|ET\s+PLUS|AND\s+OVER|PLUS)$/
+  );
+  if (plusMatch) {
+    return `${plusMatch[1]}+`;
+  }
+
+  const plusPrefixMatch = cleaned.match(/^(?:PLUS DE|\+)\s*(\d{1,3})(?:\s*ANS?)?$/);
+  if (plusPrefixMatch) {
+    return `${plusPrefixMatch[1]}+`;
+  }
+
+  return cleaned.replace(/\s*ANS$/i, '').trim();
+}
+
+export function canonicalizeSexe(raw: unknown): 'Femme' | 'Homme' | null {
+  const cleaned = normalizeTerritoryText(String(raw ?? '')).replace(/[^A-Z]/g, '');
+  if (!cleaned) return null;
+  if (
+    cleaned === 'F' ||
+    cleaned === 'FEMME' ||
+    cleaned === 'FEMMES' ||
+    cleaned === 'FEMALE' ||
+    cleaned === 'FEMININ' ||
+    cleaned === 'FEMININE' ||
+    cleaned === 'WOMAN' ||
+    cleaned === 'WOMEN' ||
+    cleaned === 'FANM'
+  ) {
+    return 'Femme';
+  }
+  if (
+    cleaned === 'H' ||
+    cleaned === 'M' ||
+    cleaned === 'HOMME' ||
+    cleaned === 'HOMMES' ||
+    cleaned === 'MALE' ||
+    cleaned === 'MASCULIN' ||
+    cleaned === 'MASCULINE' ||
+    cleaned === 'MAN' ||
+    cleaned === 'MEN' ||
+    cleaned === 'GASON'
+  ) {
+    return 'Homme';
+  }
+  return null;
+}
+
+const AGE_SEX_AGE_KEYS = [
+  'TRANCHER_AGE',
+  'TRANCHE_AGE',
+  'TRANCHE_D_AGE',
+  'TRANCHE_AGE_ANNEE',
+  'TRANCHE',
+  'AGE_GROUP',
+  'AGE_BRACKET',
+  'GROUPE_AGE',
+  'AGE',
+];
+
+const AGE_SEX_SEX_KEYS = ['SEXE', 'SEX', 'GENRE', 'GENDER'];
+
+const AGE_SEX_QTY_KEYS = [
+  'QUANTITE',
+  'QTY',
+  'TOTAL',
+  'NOMBRE',
+  'VOLUME',
+  'COUNT',
+  'EFFECTIF',
+  'INSCRITS',
+  'LIVRES',
+];
+
+export function parseAgeSexRows(
+  rows: Record<string, unknown>[],
+  kind: AgeSexImportKind
+): ParsedAgeSexResult {
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new Error('Le fichier est vide.');
+  }
+
+  const firstNonEmpty = rows.find((r) => !isBlankRow(r));
+  if (!firstNonEmpty) {
+    throw new Error('Le fichier est vide.');
+  }
+
+  const headerMap = buildNormalizedRowMap(firstNonEmpty);
+  const hasAge = pickColumn(headerMap, AGE_SEX_AGE_KEYS).found;
+  const hasSex = pickColumn(headerMap, AGE_SEX_SEX_KEYS).found;
+  const hasQty = pickColumn(headerMap, AGE_SEX_QTY_KEYS).found;
+
+  if (!hasAge || !hasSex || !hasQty) {
+    const label =
+      kind === 'inscriptions_age_sexe'
+        ? "inscriptions par tranche d'âge et sexe"
+        : "livraisons par tranche d'âge et sexe";
+    throw new Error(
+      `En-têtes requis manquants pour ${label}. Colonnes attendues : trancher_age, sexe, quantite.`
+    );
+  }
+
+  const grouped = new Map<string, ParsedAgeSexItem>();
+  const warnings: string[] = [];
+  let rowsRead = 0;
+  let totalFemme = 0;
+  let totalHomme = 0;
+
+  rows.forEach((rawRow, idx) => {
+    const lineNum = idx + 2;
+    if (isBlankRow(rawRow)) {
+      return;
+    }
+
+    const rowMap = buildNormalizedRowMap(rawRow);
+    const ageGroup = canonicalizeAgeGroup(pickColumn(rowMap, AGE_SEX_AGE_KEYS).value);
+    const rawSex = String(pickColumn(rowMap, AGE_SEX_SEX_KEYS).value ?? '').trim();
+    const qtyRaw = pickColumn(rowMap, AGE_SEX_QTY_KEYS).value;
+
+    if (
+      ageGroup === 'TOTAL' ||
+      ageGroup === 'GRAND TOTAL' ||
+      ageGroup === 'TOTAL GENERAL'
+    ) {
+      return;
+    }
+
+    if (!ageGroup) {
+      throw new Error(`Ligne ${lineNum} : tranche d'âge (trancher_age) manquante.`);
+    }
+
+    const sex = canonicalizeSexe(rawSex);
+    if (!sex) {
+      throw new Error(
+        `Ligne ${lineNum} : valeur de sexe invalide ("${rawSex}"). Utilisez Femme (F) ou Homme (H/M).`
+      );
+    }
+
+    const qty = parseNonNegativeInt(qtyRaw, 'quantite', lineNum);
+    if (qty === 0) {
+      warnings.push(
+        `Ligne ${lineNum} : quantité nulle ignorée (${ageGroup}, ${sex}).`
+      );
+    }
+
+    const existing = grouped.get(ageGroup) ?? {
+      ageGroup,
+      femme: 0,
+      homme: 0,
+      total: 0,
+      sortOrder: extractAgeSortOrder(ageGroup),
+    };
+
+    if (sex === 'Femme') {
+      existing.femme += qty;
+      totalFemme += qty;
+    } else {
+      existing.homme += qty;
+      totalHomme += qty;
+    }
+    existing.total = existing.femme + existing.homme;
+    grouped.set(ageGroup, existing);
+    rowsRead++;
+  });
+
+  const items = Array.from(grouped.values()).sort((a, b) => {
+    if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+    return a.ageGroup.localeCompare(b.ageGroup);
+  });
+
+  if (items.length === 0) {
+    throw new Error(
+      "Aucune ligne exploitable trouvée dans le fichier tranche d'âge / sexe."
+    );
+  }
+
+  return {
+    kind,
+    items,
+    rowsRead,
+    totalFemme,
+    totalHomme,
+    totalQty: totalFemme + totalHomme,
+    warnings: warnings.slice(0, 20),
+  };
+}
+
+
 

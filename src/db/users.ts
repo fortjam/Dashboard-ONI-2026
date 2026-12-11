@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, lte, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import { ensureSeeded, isMemoryFallbackActive } from './oniRepository.ts';
 import { auditLogs, sessions, users } from './schema.ts';
@@ -311,8 +311,10 @@ export async function authenticateLocalUser(params: {
 export async function createUserSession(userId: number): Promise<string> {
   const token = generateSessionToken();
   const tokenHash = hashSessionToken(token);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + SESSION_TTL_MS);
 
+  await db.delete(sessions).where(lte(sessions.expiresAt, now));
   await db.insert(sessions).values({
     userId,
     tokenHash,

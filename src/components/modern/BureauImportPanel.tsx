@@ -75,6 +75,7 @@ export function BureauImportPanel({
     if (!token) return;
     try {
       const res = await fetch('/api/import/batches?type=bureaus', {
+        cache: 'no-store',
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) return;
@@ -181,15 +182,15 @@ export function BureauImportPanel({
     <section
       aria-label="Importation du réseau des bureaux"
       data-testid="bureau-import-panel"
-      className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"
+      className="oni-card p-4 space-y-3"
     >
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
         <div>
-          <h2 className="font-display text-sm sm:text-base font-bold text-[#000863] flex items-center gap-2">
+          <h2 className="font-display text-sm sm:text-base font-bold oni-heading flex items-center gap-2">
             <Building2 className="w-4 h-4 text-[#F37321]" aria-hidden="true" />
             Importer le Réseau des Bureaux (.xlsx / .csv)
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
+          <p className="text-xs oni-muted mt-0.5">
             Chargez la liste des bureaux avec leurs coordonnées GPS, horaires, contacts et volumes.
           </p>
         </div>
@@ -198,7 +199,7 @@ export function BureauImportPanel({
           <a
             href="/api/import/template/bureaus"
             download="modele-oni-bureaus.xlsx"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#000863] hover:text-[#F37321] border border-slate-200 bg-slate-50 px-3 py-2 rounded-lg"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold oni-heading hover:opacity-80 oni-input px-3 py-2 rounded-lg"
           >
             <Download className="w-3.5 h-3.5" aria-hidden="true" />
             Modèle .xlsx
@@ -209,7 +210,7 @@ export function BureauImportPanel({
             value={mode}
             onChange={(e) => setMode(e.target.value as ImportMode)}
             disabled={uploading}
-            className="px-2.5 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg text-[#000863] focus:outline-none focus:ring-2 focus:ring-[#000863]"
+            className="px-2.5 py-2 text-xs font-medium oni-input rounded-lg focus:outline-none"
           >
             <option value="replace">Remplacer le réseau</option>
             <option value="add">Fusionner (ajouter / maj)</option>
@@ -217,10 +218,10 @@ export function BureauImportPanel({
 
           {isAuthenticated ? (
             <label
-              className={`inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold text-white transition-colors ${
+              className={`inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors ${
                 uploading
-                  ? 'bg-slate-400 cursor-wait'
-                  : 'bg-[#000863] hover:bg-[#09127A] cursor-pointer'
+                  ? 'bg-slate-400 text-white cursor-wait'
+                  : 'oni-theme-primary-bg hover:opacity-90 cursor-pointer'
               }`}
             >
               <Upload className="w-3.5 h-3.5" aria-hidden="true" />
@@ -245,7 +246,7 @@ export function BureauImportPanel({
               type="button"
               onClick={onRequireSignIn}
               data-testid="bureau-import-signin-btn"
-              className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg bg-[#000863] hover:bg-[#09127A] text-white text-xs font-semibold transition-colors cursor-pointer"
+              className="inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-lg oni-theme-primary-bg hover:opacity-90 text-xs font-semibold transition-colors cursor-pointer"
             >
               <Lock className="w-3.5 h-3.5" aria-hidden="true" />
               Connexion Admin requise
@@ -255,13 +256,13 @@ export function BureauImportPanel({
       </div>
 
       <div className="flex flex-wrap items-center gap-1.5">
-        <span className="text-[11px] font-semibold text-slate-500 mr-1">
+        <span className="text-[11px] font-semibold oni-muted mr-1">
           Colonnes du modèle :
         </span>
         {BUREAU_HEADERS.map((h) => (
           <code
             key={h}
-            className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[#000863] text-[10px] font-mono-num font-semibold"
+            className="px-1.5 py-0.5 rounded oni-surface-sub oni-heading text-[10px] font-mono-num font-semibold"
           >
             {h}
           </code>
@@ -297,17 +298,20 @@ export function BureauImportPanel({
       )}
 
       {isAuthenticated && batches.length > 0 && (
-        <div className="pt-2 border-t border-slate-200">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[#000863] mb-1.5">
-            <History className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+        <div
+          className="pt-2 border-t"
+          style={{ borderColor: 'var(--oni-border)' }}
+        >
+          <div className="flex items-center gap-1.5 text-xs font-bold oni-heading mb-1.5">
+            <History className="w-3.5 h-3.5 oni-muted" aria-hidden="true" />
             Derniers imports du réseau
           </div>
-          <div className="overflow-x-auto border border-slate-200 rounded-lg">
+          <div className="overflow-x-auto oni-table-wrap">
             <table
               className="w-full text-left border-collapse text-xs"
               data-testid="bureau-import-batches-table"
             >
-              <thead className="bg-slate-50 border-b border-slate-200 text-[11px] text-slate-600 font-semibold">
+              <thead className="oni-table-head text-[11px] font-semibold">
                 <tr>
                   <th className="py-1.5 px-3">Fichier</th>
                   <th className="py-1.5 px-3">Mode</th>
@@ -316,22 +320,22 @@ export function BureauImportPanel({
                   <th className="py-1.5 px-3 text-right">Date</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
+              <tbody className="oni-table-divide">
                 {batches.slice(0, 4).map((b) => (
-                  <tr key={b.id} className="hover:bg-slate-50/80">
-                    <td className="py-1.5 px-3 text-slate-700 truncate max-w-[220px]">
+                  <tr key={b.id} className="oni-table-row">
+                    <td className="py-1.5 px-3 oni-heading truncate max-w-[220px]">
                       {b.fileName}
                     </td>
-                    <td className="py-1.5 px-3 text-slate-500 whitespace-nowrap">
+                    <td className="py-1.5 px-3 oni-muted whitespace-nowrap">
                       {b.mode === 'add' ? 'Fusion' : 'Remplacement'}
                     </td>
-                    <td className="py-1.5 px-3 text-right font-tabular text-slate-700">
+                    <td className="py-1.5 px-3 text-right font-tabular oni-heading">
                       {b.communesAffected}
                     </td>
-                    <td className="py-1.5 px-3 text-right font-tabular font-semibold text-[#000863]">
+                    <td className="py-1.5 px-3 text-right font-tabular font-semibold oni-heading">
                       {formatIntegerCount(b.totalQuantity)}
                     </td>
-                    <td className="py-1.5 px-3 text-right font-mono-num text-[11px] text-slate-500 whitespace-nowrap">
+                    <td className="py-1.5 px-3 text-right font-mono-num text-[11px] oni-muted whitespace-nowrap">
                       {new Date(b.createdAt).toLocaleString('fr-FR', {
                         day: '2-digit',
                         month: '2-digit',

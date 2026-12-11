@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from './index.ts';
 import {
+  ageSexDemographics,
   auditLogs,
   bureaus,
   communes,
@@ -9,17 +10,26 @@ import {
   importBatches,
   siteSettings,
 } from './schema.ts';
-import { SEED_BUREAUS, SEED_COMMUNES, SEED_DEPARTEMENTS } from './seedData.ts';
+import {
+  SEED_AGE_SEX_DEMOGRAPHICS,
+  SEED_BUREAUS,
+  SEED_COMMUNES,
+  SEED_DEPARTEMENTS,
+} from './seedData.ts';
 import {
   aggregateDashboardStats,
+  computeDeliveryRate,
+  type AgeSexDemographicDto,
   type BureauDto,
   type CommuneDto,
   type DashboardSummary,
   type DepartementDto,
   type ImportBatchDto,
+  type ImportType,
 } from '../utils/oniMetrics.ts';
 import type {
   ImportMode,
+  ParsedAgeSexResult,
   ParsedBureauResult,
   ParsedInscriptionResult,
   ParsedLivraisonResult,
@@ -42,6 +52,7 @@ import {
   memoryDeleteCustomPage,
   memoryGetDashboardData,
   memoryGetSiteConfig,
+  memoryImportAgeSexBatch,
   memoryImportBureausBatch,
   memoryImportInscriptionsBatch,
   memoryImportLivraisonsBatch,
@@ -125,6 +136,7 @@ export async function ensureSeeded(): Promise<void> {
             to_regclass('public.import_batches') IS NOT NULL AS has_import_batches,
             to_regclass('public.site_settings') IS NOT NULL AS has_site_settings,
             to_regclass('public.custom_pages') IS NOT NULL AS has_custom_pages,
+            to_regclass('public.age_sex_demographics') IS NOT NULL AS has_age_sex_demographics,
             EXISTS (
               SELECT 1 FROM information_schema.columns
               WHERE table_schema = 'public'
@@ -162,6 +174,7 @@ export async function ensureSeeded(): Promise<void> {
           status?.has_import_batches &&
           status?.has_site_settings &&
           status?.has_custom_pages &&
+          status?.has_age_sex_demographics &&
           status?.has_password_hash &&
           status?.has_is_active &&
           status?.has_cod_commune &&
@@ -330,6 +343,19 @@ export async function ensureSeeded(): Promise<void> {
               updated_at timestamp NOT NULL DEFAULT now()
             );
           `);
+
+          await db.execute(sql`
+            CREATE TABLE IF NOT EXISTS age_sex_demographics (
+              id serial PRIMARY KEY,
+              age_group text NOT NULL UNIQUE,
+              femme_inscrits integer NOT NULL DEFAULT 0,
+              homme_inscrits integer NOT NULL DEFAULT 0,
+              femme_livres integer NOT NULL DEFAULT 0,
+              homme_livres integer NOT NULL DEFAULT 0,
+              sort_order integer NOT NULL DEFAULT 0,
+              updated_at timestamp NOT NULL DEFAULT now()
+            );
+          `);
         }
 
         const existing = await db
@@ -377,6 +403,27 @@ export async function ensureSeeded(): Promise<void> {
             });
           });
         }
+
+        const existingAgeSex = await db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(ageSexDemographics);
+
+        if ((existingAgeSex[0]?.count ?? 0) === 0) {
+          const existingAgeBatches = await db
+            .select({ id: importBatches.id })
+            .from(importBatches)
+            .where(
+              sql`${importBatches.importType} IN ('inscriptions_age_sexe', 'livraisons_age_sexe')`
+            )
+            .limit(1);
+
+          if (!existingAgeBatches[0]) {
+            await db
+              .insert(ageSexDemographics)
+              .values(SEED_AGE_SEX_DEMOGRAPHICS)
+              .onConflictDoNothing();
+          }
+        }
         }, 2);
       } catch (error) {
         seedPromise = null;
@@ -402,10 +449,14 @@ export async function getDashboardData(
     if (memoryFallbackActive) {
       return memoryGetDashboardData(selectedDepartements, selectedCommunes, communeSearch);
     }
-    const [deptRows, communeRows] = await withDbRetry(() =>
+    const [deptRows, communeRows, ageSexRows] = await withDbRetry(() =>
       Promise.all([
         db.select().from(departements).orderBy(departements.sortOrder),
         db.select().from(communes),
+        db
+          .select()
+          .from(ageSexDemographics)
+          .orderBy(asc(ageSexDemographics.sortOrder), asc(ageSexDemographics.ageGroup)),
       ])
     );
 
@@ -434,6 +485,24 @@ export async function getDashboardData(
       updatedAt: c.updatedAt.toISOString(),
     }));
 
+    const mappedAgeSex: AgeSexDemographicDto[] = ageSexRows.map((a) => {
+      const totalInscrits = a.femmeInscrits + a.hommeInscrits;
+      const totalLivres = a.femmeLivres + a.hommeLivres;
+      return {
+        id: a.id,
+        ageGroup: a.ageGroup,
+        femmeInscrits: a.femmeInscrits,
+        hommeInscrits: a.hommeInscrits,
+        totalInscrits,
+        femmeLivres: a.femmeLivres,
+        hommeLivres: a.hommeLivres,
+        totalLivres,
+        pourcentageLivre: computeDeliveryRate(totalInscrits, totalLivres),
+        sortOrder: a.sortOrder,
+        updatedAt: a.updatedAt.toISOString(),
+      };
+    });
+
     const activeDeptCodes = new Set(mappedCommunes.map((c) => c.departementCode));
     const activeDepts =
       mappedCommunes.length > 0
@@ -445,7 +514,8 @@ export async function getDashboardData(
       mappedCommunes,
       selectedDepartements,
       selectedCommunes,
-      communeSearch
+      communeSearch,
+      mappedAgeSex
     );
 
     return { departements: activeDepts, summary };
@@ -659,7 +729,7 @@ export async function listAuditLogs(limit = 30) {
 
 export async function listImportBatches(
   limit = 15,
-  importType?: 'livraisons' | 'inscriptions' | 'bureaus'
+  importType?: ImportType
 ): Promise<ImportBatchDto[]> {
   try {
     await ensureSeeded();
@@ -694,6 +764,10 @@ export async function listImportBatches(
           ? 'inscriptions'
           : r.importType === 'bureaus'
           ? 'bureaus'
+          : r.importType === 'inscriptions_age_sexe'
+          ? 'inscriptions_age_sexe'
+          : r.importType === 'livraisons_age_sexe'
+          ? 'livraisons_age_sexe'
           : 'livraisons';
       return {
         id: r.id,
@@ -738,8 +812,14 @@ export async function importLivraisonsBatch(params: {
           .set({ totalLivres: 0, updatedAt: new Date() });
       }
 
+      const looseCommuneKey = (name: string) =>
+        name.replace(/[\s'’.\-()]/g, '').toUpperCase();
+
       const existingCommunes = await tx.select().from(communes);
       const communeByName = new Map(existingCommunes.map((c) => [c.name, c]));
+      const communeByLoose = new Map(
+        existingCommunes.map((c) => [looseCommuneKey(c.name), c])
+      );
       const affectedNames = new Set<string>();
 
       for (const item of params.parsed.items) {
@@ -759,7 +839,9 @@ export async function importLivraisonsBatch(params: {
           deptCodes.add(item.departementCode);
         }
 
-        const existing = communeByName.get(item.communeName);
+        const existing =
+          communeByName.get(item.communeName) ??
+          communeByLoose.get(looseCommuneKey(item.communeName));
         if (existing) {
           const nextLivres = existing.totalLivres + item.qty;
           const nextDept =
@@ -776,6 +858,7 @@ export async function importLivraisonsBatch(params: {
             .where(eq(communes.id, existing.id));
           existing.departementCode = nextDept;
           existing.totalLivres = nextLivres;
+          affectedNames.add(existing.name);
         } else {
           const coords = resolveFallbackCoords(item.departementCode);
           const [inserted] = await tx
@@ -794,9 +877,10 @@ export async function importLivraisonsBatch(params: {
             .returning();
           if (inserted) {
             communeByName.set(inserted.name, inserted);
+            communeByLoose.set(looseCommuneKey(inserted.name), inserted);
           }
+          affectedNames.add(item.communeName);
         }
-        affectedNames.add(item.communeName);
       }
 
       if (params.mode === 'replace') {
@@ -896,8 +980,14 @@ export async function importInscriptionsBatch(params: {
         }
       }
 
+      const looseCommuneKey = (name: string) =>
+        name.replace(/[\s'’.\-()]/g, '').toUpperCase();
+
       const existingCommunes = await tx.select().from(communes);
       const communeByName = new Map(existingCommunes.map((c) => [c.name, c]));
+      const communeByLoose = new Map(
+        existingCommunes.map((c) => [looseCommuneKey(c.name), c])
+      );
       const affectedNames = new Set<string>();
 
       for (const item of params.parsed.items) {
@@ -917,7 +1007,9 @@ export async function importInscriptionsBatch(params: {
           deptCodes.add(item.departementCode);
         }
 
-        const existing = communeByName.get(item.communeName);
+        const existing =
+          communeByName.get(item.communeName) ??
+          communeByLoose.get(looseCommuneKey(item.communeName));
         if (existing) {
           const nextFemme = existing.femmeCount + item.femmeCount;
           const nextHomme = existing.hommeCount + item.hommeCount;
@@ -942,6 +1034,7 @@ export async function importInscriptionsBatch(params: {
           existing.femmeCount = nextFemme;
           existing.hommeCount = nextHomme;
           existing.totalInscrits = nextTotal;
+          affectedNames.add(existing.name);
         } else {
           const coords = resolveFallbackCoords(item.departementCode);
           const [inserted] = await tx
@@ -962,9 +1055,10 @@ export async function importInscriptionsBatch(params: {
             .returning();
           if (inserted) {
             communeByName.set(inserted.name, inserted);
+            communeByLoose.set(looseCommuneKey(inserted.name), inserted);
           }
+          affectedNames.add(item.communeName);
         }
-        affectedNames.add(item.communeName);
       }
 
       if (params.mode === 'replace' && hasUserLivraisons) {
@@ -1157,6 +1251,136 @@ export async function importBureausBatch(params: {
     throw new Error('Échec de l\'importation des bureaux en base de données.', {
       cause: error,
     });
+  }
+}
+
+export async function importAgeSexBatch(params: {
+  parsed: ParsedAgeSexResult;
+  mode: ImportMode;
+  fileName: string;
+  userUid: string;
+  userEmail: string;
+}): Promise<ImportBatchDto> {
+  try {
+    await ensureSeeded();
+    if (memoryFallbackActive) {
+      return memoryImportAgeSexBatch(params);
+    }
+
+    const isInscr = params.parsed.kind === 'inscriptions_age_sexe';
+
+    return await db.transaction(async (tx) => {
+      if (params.mode === 'replace') {
+        if (isInscr) {
+          await tx
+            .update(ageSexDemographics)
+            .set({ femmeInscrits: 0, hommeInscrits: 0, updatedAt: new Date() });
+        } else {
+          await tx
+            .update(ageSexDemographics)
+            .set({ femmeLivres: 0, hommeLivres: 0, updatedAt: new Date() });
+        }
+      }
+
+      const existingRows = await tx.select().from(ageSexDemographics);
+      const byAge = new Map(existingRows.map((r) => [r.ageGroup, r]));
+      let affected = 0;
+
+      for (const item of params.parsed.items) {
+        const existing = byAge.get(item.ageGroup);
+        if (existing) {
+          await tx
+            .update(ageSexDemographics)
+            .set({
+              femmeInscrits: isInscr
+                ? existing.femmeInscrits + item.femme
+                : existing.femmeInscrits,
+              hommeInscrits: isInscr
+                ? existing.hommeInscrits + item.homme
+                : existing.hommeInscrits,
+              femmeLivres: !isInscr
+                ? existing.femmeLivres + item.femme
+                : existing.femmeLivres,
+              hommeLivres: !isInscr
+                ? existing.hommeLivres + item.homme
+                : existing.hommeLivres,
+              sortOrder: item.sortOrder,
+              updatedAt: new Date(),
+            })
+            .where(eq(ageSexDemographics.id, existing.id));
+        } else {
+          await tx.insert(ageSexDemographics).values({
+            ageGroup: item.ageGroup,
+            femmeInscrits: isInscr ? item.femme : 0,
+            hommeInscrits: isInscr ? item.homme : 0,
+            femmeLivres: isInscr ? 0 : item.femme,
+            hommeLivres: isInscr ? 0 : item.homme,
+            sortOrder: item.sortOrder,
+            updatedAt: new Date(),
+          });
+        }
+        affected++;
+      }
+
+      if (params.mode === 'replace') {
+        await tx.delete(ageSexDemographics).where(
+          and(
+            eq(ageSexDemographics.femmeInscrits, 0),
+            eq(ageSexDemographics.hommeInscrits, 0),
+            eq(ageSexDemographics.femmeLivres, 0),
+            eq(ageSexDemographics.hommeLivres, 0)
+          )
+        );
+      }
+
+      const [batchRow] = await tx
+        .insert(importBatches)
+        .values({
+          importType: params.parsed.kind,
+          mode: params.mode,
+          fileName: params.fileName,
+          rowsProcessed: params.parsed.rowsRead,
+          communesAffected: affected,
+          totalQuantity: params.parsed.totalQty,
+          userUid: params.userUid,
+          userEmail: params.userEmail,
+          warnings: JSON.stringify(params.parsed.warnings),
+        })
+        .returning();
+
+      await tx.insert(auditLogs).values({
+        userUid: params.userUid,
+        userEmail: params.userEmail,
+        action: isInscr
+          ? 'IMPORT_INSCRIPTIONS_AGE_SEXE'
+          : 'IMPORT_LIVRAISONS_AGE_SEXE',
+        targetType: 'import',
+        targetName: params.fileName,
+        deltaFemme: isInscr ? params.parsed.totalFemme : 0,
+        deltaHomme: isInscr ? params.parsed.totalHomme : 0,
+        deltaLivres: isInscr ? 0 : params.parsed.totalQty,
+        details: `Import ${isInscr ? 'inscriptions' : 'livraisons'} par tranche d'âge & sexe (${params.mode === 'add' ? 'cumul' : 'remplacement'}) : ${affected} tranche(s), ${params.parsed.totalQty} unités.`,
+      });
+
+      return {
+        id: batchRow.id,
+        importType: params.parsed.kind,
+        mode: params.mode,
+        fileName: batchRow.fileName,
+        rowsProcessed: batchRow.rowsProcessed,
+        communesAffected: batchRow.communesAffected,
+        totalQuantity: batchRow.totalQuantity,
+        userEmail: batchRow.userEmail,
+        warnings: [...params.parsed.warnings],
+        createdAt: batchRow.createdAt.toISOString(),
+      };
+    });
+  } catch (error) {
+    console.error('Database importAgeSexBatch failed:', error);
+    throw new Error(
+      "Échec de l'importation par tranche d'âge et sexe en base de données.",
+      { cause: error }
+    );
   }
 }
 

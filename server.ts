@@ -11,11 +11,14 @@ import { z } from 'zod';
 import {
   createCustomPage,
   deleteCustomPage,
+  ensureSeeded,
   getDashboardData,
   getSiteConfig,
+  importAgeSexBatch,
   importBureausBatch,
   importInscriptionsBatch,
   importLivraisonsBatch,
+  isMemoryFallbackActive,
   listAuditLogs,
   listBureaus,
   listImportBatches,
@@ -24,6 +27,7 @@ import {
   updateCustomPage,
   updateSiteDesign,
 } from './src/db/oniRepository.ts';
+import { isSqlConfigured } from './src/db/memoryFallback.ts';
 import {
   authenticateLocalUser,
   bootstrapInitialAdmin,
@@ -42,11 +46,16 @@ import {
 } from './src/middleware/auth.ts';
 import { sanitizeCsvCell } from './src/utils/oniMetrics.ts';
 import {
+  parseAgeSexRows,
   parseBureauRows,
   parseInscriptionRows,
   parseLivraisonRows,
 } from './src/utils/oniImport.ts';
 import { isOriginAllowed } from './src/utils/corsOrigin.ts';
+import {
+  buildSecurityHeadersForRequest,
+  decodeAndValidateImportFile,
+} from './src/utils/securityHeaders.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -70,17 +79,18 @@ const HOST = parseCliArg('--host') || '0.0.0.0';
 const distDir = path.resolve(__dirname, 'dist');
 const hasDistBuild = fs.existsSync(path.join(distDir, 'index.html'));
 const isStartLifecycle = process.env.npm_lifecycle_event === 'start';
+const isExplicitProduction =
+  process.env.NODE_ENV === 'production' || isStartLifecycle;
 const isDevLifecycle =
-  !isStartLifecycle &&
+  !isExplicitProduction &&
   (process.env.npm_lifecycle_event === 'dev' ||
     process.env.NODE_ENV === 'development' ||
     process.argv.some((arg) => arg === '--port' || arg.startsWith('--port=')));
-const isProduction =
-  !isDevLifecycle &&
-  (process.env.NODE_ENV === 'production' || isStartLifecycle || hasDistBuild);
+const isProduction = isExplicitProduction || (!isDevLifecycle && hasDistBuild);
 
-// Active SSE clients for real-time updates
+// Active SSE clients for real-time updates (bounded to avoid FD exhaustion)
 const sseClients = new Set<Response>();
+const MAX_SSE_CLIENTS = 200;
 
 function broadcastRealtimeEvent(eventName: string, payload: Record<string, unknown>) {
   const data = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
@@ -117,13 +127,25 @@ const bureauUpdateSchema = z.object({
 
 const bootstrapAdminSchema = z.object({
   email: z.string().trim().email().max(120),
-  password: z.string().min(8).max(128),
+  password: z
+    .string()
+    .min(8)
+    .max(128)
+    .refine((v) => v.trim().length >= 8, {
+      message: 'Le mot de passe doit contenir au moins 8 caractères non blancs.',
+    }),
   name: z.string().trim().min(2).max(80).optional(),
 });
 
 const adminCreateUserSchema = z.object({
   email: z.string().trim().email().max(120),
-  password: z.string().min(8).max(128),
+  password: z
+    .string()
+    .min(8)
+    .max(128)
+    .refine((v) => v.trim().length >= 8, {
+      message: 'Le mot de passe doit contenir au moins 8 caractères non blancs.',
+    }),
   name: z.string().trim().min(2).max(80).optional(),
   role: z.enum(['admin', 'operator']).default('operator'),
   isActive: z.boolean().default(true),
@@ -135,7 +157,11 @@ const adminUserStatusSchema = z.object({
 
 const loginBodySchema = z.object({
   email: z.string().trim().email().max(120),
-  password: z.string().min(1).max(128),
+  password: z
+    .string()
+    .min(1)
+    .max(128)
+    .refine((v) => v.trim().length > 0),
 });
 
 const importBodySchema = z.object({
@@ -146,10 +172,25 @@ const importBodySchema = z.object({
 
 const hexColorSchema = z.string().trim().regex(/^#[0-9A-Fa-f]{6}$/);
 
+const titleSubtitlePairSchema = z.object({
+  title: z.string().trim().min(1).max(90),
+  subtitle: z.string().trim().max(140).default(''),
+});
+
 const designConfigSchema = z.object({
   appTitle: z.string().trim().min(2).max(60),
   appSubtitle: z.string().trim().min(1).max(80),
   bannerMessage: z.string().trim().max(220).default(''),
+  dashboardTemplate: z
+    .enum([
+      'oni-classic',
+      'finovate-dark',
+      'fleet-dark',
+      'quantro-gold',
+      'civic-colorblock',
+      'donezo-emerald',
+    ])
+    .default('oni-classic'),
   primaryColor: hexColorSchema,
   sidebarBgColor: hexColorSchema,
   accentColor: hexColorSchema,
@@ -161,10 +202,18 @@ const designConfigSchema = z.object({
     livraison: z.string().trim().min(1).max(40),
     bureaus: z.string().trim().min(1).max(40),
   }),
+  builtinMenuSubtitles: z
+    .object({
+      inscriptions: z.string().trim().max(80).default(''),
+      livraison: z.string().trim().max(80).default(''),
+      bureaus: z.string().trim().max(80).default(''),
+    })
+    .optional(),
   hiddenBuiltinMenus: z
     .array(z.enum(['inscriptions', 'livraison', 'bureaus']))
     .max(3)
     .default([]),
+  sectionTexts: z.record(z.string().trim().max(40), titleSubtitlePairSchema).optional(),
 });
 
 const customMenuIconSchema = z.enum([
@@ -215,18 +264,61 @@ async function createApp() {
   const app = express();
   app.set('trust proxy', 1);
 
-  // Security headers (frameguard disabled so AI Studio iframe / published preview renders cleanly;
-  // crossOriginResourcePolicy cross-origin allows assets via AI Studio proxies;
-  // COOP same-origin-allow-popups preserves popup communication)
+  // Baseline security headers + strict CSP & clickjacking protection
   app.use(
     helmet({
       contentSecurityPolicy: false,
       frameguard: false,
+      referrerPolicy: { policy: 'strict-origin-when-cross-origin' },
+      hsts: { maxAge: 31536000, includeSubDomains: true },
       crossOriginEmbedderPolicy: false,
       crossOriginResourcePolicy: { policy: 'cross-origin' },
       crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
     })
   );
+
+  const strictFrameProtection = process.env.STRICT_FRAME_PROTECTION === 'true';
+  const isHmrEnabled = process.env.DISABLE_HMR !== 'true';
+  app.use((req, res, next) => {
+    const forwardedProto = (req.header('x-forwarded-proto') || '')
+      .split(',')[0]
+      ?.trim()
+      .toLowerCase();
+    const isHttps = req.secure || forwardedProto === 'https';
+
+    const headers = buildSecurityHeadersForRequest(
+      {
+        host: req.header('host') || undefined,
+        forwardedHost: req.header('x-forwarded-host') || undefined,
+        strictFrameProtection,
+      },
+      {
+        isProduction,
+        isHmrEnabled,
+        isHttps,
+        strictFrameProtection,
+      }
+    );
+
+    res.setHeader('Content-Security-Policy', headers.contentSecurityPolicy);
+    res.setHeader('Permissions-Policy', headers.permissionsPolicy);
+    if (headers.xFrameOptions) {
+      res.setHeader('X-Frame-Options', headers.xFrameOptions);
+    }
+    next();
+  });
+
+  app.use('/api', (req, res, next) => {
+    if (req.path !== '/dashboard/stream') {
+      res.setHeader(
+        'Cache-Control',
+        'no-store, no-cache, must-revalidate, private'
+      );
+      res.setHeader('Pragma', 'no-cache');
+    }
+    res.setHeader('Vary', 'Origin, Authorization');
+    next();
+  });
 
   // Strict CORS origin check (supports multi-label Cloud Run URLs and same-host proxies without 500 errors)
   const allowedOrigins = new Set(
@@ -307,14 +399,29 @@ async function createApp() {
 
   const authLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 30,
+    max: 15,
+    skipSuccessfulRequests: true,
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: 'Trop de tentatives de connexion. Veuillez patienter.' },
   });
 
-  app.get('/api/health', (_req: Request, res: Response) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  app.get('/api/health', async (_req: Request, res: Response) => {
+    if (isSqlConfigured()) {
+      await Promise.race([
+        ensureSeeded().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 1500)),
+      ]);
+    }
+    const database =
+      isSqlConfigured() && !isMemoryFallbackActive()
+        ? 'postgresql'
+        : 'memory-fallback';
+    res.json({
+      status: 'ok',
+      database,
+      timestamp: new Date().toISOString(),
+    });
   });
 
   // Public read-only aggregate statistics endpoint (non-PII national/regional metrics)
@@ -367,6 +474,7 @@ async function createApp() {
     '/api/admin/site-config',
     readLimiter,
     requireAuth,
+    requireAdmin,
     async (_req: AuthRequest, res: Response) => {
       try {
         const config = await getSiteConfig(true);
@@ -383,6 +491,7 @@ async function createApp() {
     '/api/admin/design',
     writeLimiter,
     requireAuth,
+    requireAdmin,
     async (req: AuthRequest, res: Response) => {
       const parsed = designConfigSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -415,6 +524,7 @@ async function createApp() {
     '/api/admin/pages',
     writeLimiter,
     requireAuth,
+    requireAdmin,
     async (req: AuthRequest, res: Response) => {
       const parsed = customPageCreateSchema.safeParse(req.body);
       if (!parsed.success) {
@@ -454,6 +564,7 @@ async function createApp() {
     '/api/admin/pages/:id',
     writeLimiter,
     requireAuth,
+    requireAdmin,
     async (req: AuthRequest, res: Response) => {
       const pageId = Number(req.params.id);
       if (!Number.isInteger(pageId) || pageId <= 0) {
@@ -495,6 +606,7 @@ async function createApp() {
     '/api/admin/pages/:id',
     writeLimiter,
     requireAuth,
+    requireAdmin,
     async (req: AuthRequest, res: Response) => {
       const pageId = Number(req.params.id);
       if (!Number.isInteger(pageId) || pageId <= 0) {
@@ -528,6 +640,12 @@ async function createApp() {
 
   // Real-time Server-Sent Events stream
   app.get('/api/dashboard/stream', (req: Request, res: Response) => {
+    if (sseClients.size >= MAX_SSE_CLIENTS) {
+      return res.status(503).json({
+        error: 'Capacité maximale de connexions temps réel atteinte.',
+      });
+    }
+
     res.setHeader('Content-Type', 'text/event-stream');
     res.setHeader('Cache-Control', 'no-cache, no-transform');
     res.setHeader('Connection', 'keep-alive');
@@ -538,21 +656,23 @@ async function createApp() {
     );
     sseClients.add(res);
 
+    const cleanup = () => {
+      clearInterval(heartbeat);
+      sseClients.delete(res);
+    };
+
     const heartbeat = setInterval(() => {
       try {
         res.write(
           `event: heartbeat\ndata: ${JSON.stringify({ timestamp: new Date().toISOString() })}\n\n`
         );
       } catch {
-        clearInterval(heartbeat);
-        sseClients.delete(res);
+        cleanup();
       }
     }, 25000);
 
-    req.on('close', () => {
-      clearInterval(heartbeat);
-      sseClients.delete(res);
-    });
+    req.on('close', cleanup);
+    res.on('close', cleanup);
   });
 
   // Bootstrap status for first-run administrator setup
@@ -1002,24 +1122,27 @@ async function createApp() {
       }
 
       try {
-        const buffer = Buffer.from(parsedBody.data.fileBase64, 'base64');
-        if (buffer.length === 0) {
-          return res.status(400).json({ error: 'Le fichier envoyé est vide.' });
+        const fileCheck = decodeAndValidateImportFile({
+          fileName: parsedBody.data.fileName,
+          fileBase64: parsedBody.data.fileBase64,
+        });
+        if (fileCheck.ok === false) {
+          return res.status(400).json({ error: fileCheck.error });
         }
 
         const { extractSheetRowsFromBuffer } = await import(
           './src/utils/oniSpreadsheet.ts'
         );
         const rawRows = await extractSheetRowsFromBuffer(
-          buffer,
-          parsedBody.data.fileName
+          fileCheck.buffer,
+          fileCheck.fileName
         );
         const parsedSheet = parseLivraisonRows(rawRows);
 
         const batch = await importLivraisonsBatch({
           parsed: parsedSheet,
           mode: parsedBody.data.mode,
-          fileName: parsedBody.data.fileName,
+          fileName: fileCheck.fileName,
           userUid: req.user?.uid ?? 'unknown',
           userEmail: req.user?.email ?? 'operator@oni.gouv.ht',
         });
@@ -1069,24 +1192,27 @@ async function createApp() {
       }
 
       try {
-        const buffer = Buffer.from(parsedBody.data.fileBase64, 'base64');
-        if (buffer.length === 0) {
-          return res.status(400).json({ error: 'Le fichier envoyé est vide.' });
+        const fileCheck = decodeAndValidateImportFile({
+          fileName: parsedBody.data.fileName,
+          fileBase64: parsedBody.data.fileBase64,
+        });
+        if (fileCheck.ok === false) {
+          return res.status(400).json({ error: fileCheck.error });
         }
 
         const { extractSheetRowsFromBuffer } = await import(
           './src/utils/oniSpreadsheet.ts'
         );
         const rawRows = await extractSheetRowsFromBuffer(
-          buffer,
-          parsedBody.data.fileName
+          fileCheck.buffer,
+          fileCheck.fileName
         );
         const parsedSheet = parseInscriptionRows(rawRows);
 
         const batch = await importInscriptionsBatch({
           parsed: parsedSheet,
           mode: parsedBody.data.mode,
-          fileName: parsedBody.data.fileName,
+          fileName: fileCheck.fileName,
           userUid: req.user?.uid ?? 'unknown',
           userEmail: req.user?.email ?? 'operator@oni.gouv.ht',
         });
@@ -1136,24 +1262,27 @@ async function createApp() {
       }
 
       try {
-        const buffer = Buffer.from(parsedBody.data.fileBase64, 'base64');
-        if (buffer.length === 0) {
-          return res.status(400).json({ error: 'Le fichier envoyé est vide.' });
+        const fileCheck = decodeAndValidateImportFile({
+          fileName: parsedBody.data.fileName,
+          fileBase64: parsedBody.data.fileBase64,
+        });
+        if (fileCheck.ok === false) {
+          return res.status(400).json({ error: fileCheck.error });
         }
 
         const { extractSheetRowsFromBuffer } = await import(
           './src/utils/oniSpreadsheet.ts'
         );
         const rawRows = await extractSheetRowsFromBuffer(
-          buffer,
-          parsedBody.data.fileName
+          fileCheck.buffer,
+          fileCheck.fileName
         );
         const parsedSheet = parseBureauRows(rawRows);
 
         const batch = await importBureausBatch({
           parsed: parsedSheet,
           mode: parsedBody.data.mode,
-          fileName: parsedBody.data.fileName,
+          fileName: fileCheck.fileName,
           userUid: req.user?.uid ?? 'unknown',
           userEmail: req.user?.email ?? 'operator@oni.gouv.ht',
         });
@@ -1191,6 +1320,146 @@ async function createApp() {
     }
   );
 
+  app.post(
+    '/api/import/inscriptions-age-sexe',
+    writeLimiter,
+    requireAuth,
+    async (req: AuthRequest, res: Response) => {
+      const parsedBody = importBodySchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        return res.status(400).json({
+          error: "Requête d'importation invalide (nom de fichier ou contenu manquant).",
+        });
+      }
+
+      try {
+        const fileCheck = decodeAndValidateImportFile({
+          fileName: parsedBody.data.fileName,
+          fileBase64: parsedBody.data.fileBase64,
+        });
+        if (fileCheck.ok === false) {
+          return res.status(400).json({ error: fileCheck.error });
+        }
+
+        const { extractSheetRowsFromBuffer } = await import(
+          './src/utils/oniSpreadsheet.ts'
+        );
+        const rawRows = await extractSheetRowsFromBuffer(
+          fileCheck.buffer,
+          fileCheck.fileName
+        );
+        const parsedSheet = parseAgeSexRows(rawRows, 'inscriptions_age_sexe');
+
+        const batch = await importAgeSexBatch({
+          parsed: parsedSheet,
+          mode: parsedBody.data.mode,
+          fileName: fileCheck.fileName,
+          userUid: req.user?.uid ?? 'unknown',
+          userEmail: req.user?.email ?? 'operator@oni.gouv.ht',
+        });
+
+        broadcastRealtimeEvent('stats_updated', {
+          importType: 'inscriptions_age_sexe',
+          batchId: batch.id,
+          timestamp: new Date().toISOString(),
+        });
+
+        return res.status(201).json({ batch });
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Impossible de traiter le fichier d'inscriptions par tranche d'âge.";
+        if (
+          message.includes('En-têtes') ||
+          message.includes('Format') ||
+          message.includes('vide') ||
+          message.includes('Ligne') ||
+          message.includes('limite') ||
+          message.includes('exploitable') ||
+          message.includes('binaire .xls') ||
+          message.includes('classeur')
+        ) {
+          return res.status(400).json({ error: message });
+        }
+        console.error('POST /api/import/inscriptions-age-sexe failed:', error);
+        return res.status(500).json({
+          error: "Erreur serveur lors de l'importation par tranche d'âge et sexe.",
+        });
+      }
+    }
+  );
+
+  app.post(
+    '/api/import/livraisons-age-sexe',
+    writeLimiter,
+    requireAuth,
+    async (req: AuthRequest, res: Response) => {
+      const parsedBody = importBodySchema.safeParse(req.body);
+      if (!parsedBody.success) {
+        return res.status(400).json({
+          error: "Requête d'importation invalide (nom de fichier ou contenu manquant).",
+        });
+      }
+
+      try {
+        const fileCheck = decodeAndValidateImportFile({
+          fileName: parsedBody.data.fileName,
+          fileBase64: parsedBody.data.fileBase64,
+        });
+        if (fileCheck.ok === false) {
+          return res.status(400).json({ error: fileCheck.error });
+        }
+
+        const { extractSheetRowsFromBuffer } = await import(
+          './src/utils/oniSpreadsheet.ts'
+        );
+        const rawRows = await extractSheetRowsFromBuffer(
+          fileCheck.buffer,
+          fileCheck.fileName
+        );
+        const parsedSheet = parseAgeSexRows(rawRows, 'livraisons_age_sexe');
+
+        const batch = await importAgeSexBatch({
+          parsed: parsedSheet,
+          mode: parsedBody.data.mode,
+          fileName: fileCheck.fileName,
+          userUid: req.user?.uid ?? 'unknown',
+          userEmail: req.user?.email ?? 'operator@oni.gouv.ht',
+        });
+
+        broadcastRealtimeEvent('stats_updated', {
+          importType: 'livraisons_age_sexe',
+          batchId: batch.id,
+          timestamp: new Date().toISOString(),
+        });
+
+        return res.status(201).json({ batch });
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Impossible de traiter le fichier de livraisons par tranche d'âge.";
+        if (
+          message.includes('En-têtes') ||
+          message.includes('Format') ||
+          message.includes('vide') ||
+          message.includes('Ligne') ||
+          message.includes('limite') ||
+          message.includes('exploitable') ||
+          message.includes('binaire .xls') ||
+          message.includes('classeur')
+        ) {
+          return res.status(400).json({ error: message });
+        }
+        console.error('POST /api/import/livraisons-age-sexe failed:', error);
+        return res.status(500).json({
+          error: "Erreur serveur lors de l'importation par tranche d'âge et sexe.",
+        });
+      }
+    }
+  );
+
   app.get(
     '/api/import/batches',
     readLimiter,
@@ -1201,7 +1470,9 @@ async function createApp() {
         const filterType =
           rawType === 'livraisons' ||
           rawType === 'inscriptions' ||
-          rawType === 'bureaus'
+          rawType === 'bureaus' ||
+          rawType === 'inscriptions_age_sexe' ||
+          rawType === 'livraisons_age_sexe'
             ? rawType
             : undefined;
         const batches = await listImportBatches(15, filterType);
@@ -1224,7 +1495,9 @@ async function createApp() {
       if (
         type !== 'livraisons' &&
         type !== 'inscriptions' &&
-        type !== 'bureaus'
+        type !== 'bureaus' &&
+        type !== 'inscriptions-age-sexe' &&
+        type !== 'livraisons-age-sexe'
       ) {
         return res.status(400).json({ error: 'Type de modèle invalide.' });
       }

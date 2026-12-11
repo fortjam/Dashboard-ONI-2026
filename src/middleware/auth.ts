@@ -21,7 +21,7 @@ export const requireAuth = async (
   }
 
   const token = authHeader.slice('Bearer '.length).trim();
-  if (!token) {
+  if (!token || token.length < 20 || token.length > 256 || /\s/.test(token)) {
     return res.status(401).json({ error: 'Jeton d\'authentification invalide.' });
   }
 

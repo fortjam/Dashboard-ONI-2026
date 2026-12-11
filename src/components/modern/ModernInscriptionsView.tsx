@@ -18,10 +18,19 @@ import {
   type BureauDto,
   type DashboardSummary,
 } from '../../utils/oniMetrics';
+import {
+  DEFAULT_SITE_DESIGN,
+  getDashboardTemplateMeta,
+  type DashboardTemplateMeta,
+  type SiteDesignConfig,
+} from '../../utils/siteConfig';
+import { escapeHtml } from '../../utils/securityHeaders';
 
 interface ModernInscriptionsViewProps {
   summary: DashboardSummary;
   bureaus?: BureauDto[];
+  templateMeta?: DashboardTemplateMeta;
+  design?: SiteDesignConfig;
   selectedDepts: string[];
   selectedCommunes: string[];
   onToggleDept: (code: string) => void;
@@ -34,13 +43,20 @@ type ChartMetricMode = 'gender' | 'delivery';
 export function ModernInscriptionsView({
   summary,
   bureaus = [],
+  templateMeta = getDashboardTemplateMeta('oni-classic'),
+  design = DEFAULT_SITE_DESIGN,
   selectedDepts,
   selectedCommunes,
   onToggleDept,
   onToggleCommune,
   onNavigateLivraison,
 }: ModernInscriptionsViewProps) {
+  const texts = design.sectionTexts;
   const [barMode, setBarMode] = useState<ChartMetricMode>('gender');
+
+  const isDark = templateMeta.isDark;
+  const chartColors = templateMeta.chartColors;
+  const isColorblock = templateMeta.kpiStyle === 'solid-colorblock';
 
   const isDeptSelected = selectedDepts.length > 0;
   const overviewGeoPoints = useMemo(
@@ -72,6 +88,11 @@ export function ModernInscriptionsView({
         ? Math.round((maxVisibleBars / categories.length) * 100)
         : 100;
 
+    const axisText = isDark ? '#CBD5E1' : '#334155';
+    const mutedAxisText = isDark ? '#94A3B8' : '#64748B';
+    const splitLineColor = isDark ? 'rgba(148, 163, 184, 0.16)' : '#E2E8F0';
+    const axisLineColor = isDark ? 'rgba(148, 163, 184, 0.25)' : '#E2E8F0';
+
     const series =
       barMode === 'gender'
         ? [
@@ -80,7 +101,7 @@ export function ModernInscriptionsView({
               type: 'bar',
               barMaxWidth: 18,
               barGap: '18%',
-              itemStyle: { color: '#F37321', borderRadius: [4, 4, 0, 0] },
+              itemStyle: { color: chartColors.femme, borderRadius: [4, 4, 0, 0] },
               data: heroBarItems.map((item) => ({
                 value: item.femme,
                 itemCode: item.code,
@@ -91,7 +112,7 @@ export function ModernInscriptionsView({
               name: 'Hommes',
               type: 'bar',
               barMaxWidth: 18,
-              itemStyle: { color: '#1E73E8', borderRadius: [4, 4, 0, 0] },
+              itemStyle: { color: chartColors.homme, borderRadius: [4, 4, 0, 0] },
               data: heroBarItems.map((item) => ({
                 value: item.homme,
                 itemCode: item.code,
@@ -105,7 +126,7 @@ export function ModernInscriptionsView({
               type: 'bar',
               barMaxWidth: 18,
               barGap: '18%',
-              itemStyle: { color: '#10B981', borderRadius: [4, 4, 0, 0] },
+              itemStyle: { color: chartColors.delivered, borderRadius: [4, 4, 0, 0] },
               data: heroBarItems.map((item) => ({
                 value: item.totalLivres,
                 itemCode: item.code,
@@ -116,7 +137,7 @@ export function ModernInscriptionsView({
               name: 'En Attente',
               type: 'bar',
               barMaxWidth: 18,
-              itemStyle: { color: '#0EA5E9', borderRadius: [4, 4, 0, 0] },
+              itemStyle: { color: chartColors.pending, borderRadius: [4, 4, 0, 0] },
               data: heroBarItems.map((item) => ({
                 value: item.totalNonLivres,
                 itemCode: item.code,
@@ -129,8 +150,8 @@ export function ModernInscriptionsView({
       tooltip: {
         trigger: 'axis',
         axisPointer: { type: 'shadow' },
-        backgroundColor: '#060D42',
-        borderColor: '#1E73E8',
+        backgroundColor: isDark ? '#0B152A' : '#060D42',
+        borderColor: chartColors.femme,
         borderWidth: 1,
         textStyle: { color: '#FFFFFF', fontSize: 12 },
       },
@@ -140,7 +161,7 @@ export function ModernInscriptionsView({
         icon: 'circle',
         itemWidth: 9,
         itemHeight: 9,
-        textStyle: { color: '#334155', fontSize: 12, fontWeight: 600 },
+        textStyle: { color: axisText, fontSize: 12, fontWeight: 600 },
       },
       grid: {
         top: 36,
@@ -151,10 +172,10 @@ export function ModernInscriptionsView({
       xAxis: {
         type: 'category',
         data: categories,
-        axisLine: { lineStyle: { color: '#E2E8F0' } },
+        axisLine: { lineStyle: { color: axisLineColor } },
         axisTick: { show: false },
         axisLabel: {
-          color: '#334155',
+          color: axisText,
           fontSize: 10,
           fontWeight: 600,
           rotate: 36,
@@ -168,9 +189,9 @@ export function ModernInscriptionsView({
         splitNumber: 4,
         axisLine: { show: false },
         axisTick: { show: false },
-        splitLine: { lineStyle: { type: 'dashed', color: '#E2E8F0' } },
+        splitLine: { lineStyle: { type: 'dashed', color: splitLineColor } },
         axisLabel: {
-          color: '#64748B',
+          color: mutedAxisText,
           fontSize: 11,
           fontFamily: 'JetBrains Mono, monospace',
           formatter: (val: number) =>
@@ -190,17 +211,22 @@ export function ModernInscriptionsView({
           end: endPercent,
           height: 14,
           bottom: 4,
-          borderColor: '#E2E8F0',
-          backgroundColor: '#F8FAFC',
-          fillerColor: 'rgba(30, 115, 232, 0.18)',
-          handleStyle: { color: '#000863', borderColor: '#FFFFFF' },
+          borderColor: splitLineColor,
+          backgroundColor: isDark ? '#091224' : '#F8FAFC',
+          fillerColor: isDark
+            ? 'rgba(56, 189, 248, 0.24)'
+            : 'rgba(30, 115, 232, 0.18)',
+          handleStyle: {
+            color: chartColors.femme,
+            borderColor: '#FFFFFF',
+          },
           textStyle: { color: 'transparent' },
           showDetail: false,
         },
       ],
       series,
     };
-  }, [heroBarItems, isDeptSelected, barMode]);
+  }, [heroBarItems, isDeptSelected, barMode, isDark, chartColors]);
 
   const donutSlices = useMemo(
     () => buildDonutSeriesData(summary, selectedDepts),
@@ -211,12 +237,12 @@ export function ModernInscriptionsView({
     return {
       tooltip: {
         trigger: 'item',
-        backgroundColor: '#060D42',
-        borderColor: '#F37321',
+        backgroundColor: isDark ? '#0B152A' : '#060D42',
+        borderColor: chartColors.femme,
         borderWidth: 1,
         textStyle: { color: '#FFFFFF', fontSize: 12 },
         formatter: (params: { name: string; value: number; percent: number }) =>
-          `<div style="font-weight:700">${params.name}</div><div>Inscrits: <b>${formatIntegerCount(
+          `<div style="font-weight:700">${escapeHtml(params.name)}</div><div>Inscrits: <b>${formatIntegerCount(
             params.value
           )}</b> (${params.percent}%)</div>`,
       },
@@ -228,7 +254,7 @@ export function ModernInscriptionsView({
           center: ['50%', '50%'],
           avoidLabelOverlap: true,
           itemStyle: {
-            borderColor: '#FFFFFF',
+            borderColor: templateMeta.surfaceBg,
             borderWidth: 2,
             borderRadius: 4,
           },
@@ -243,7 +269,7 @@ export function ModernInscriptionsView({
         },
       ],
     };
-  }, [donutSlices, isDeptSelected]);
+  }, [donutSlices, isDeptSelected, isDark, chartColors, templateMeta.surfaceBg]);
 
   const handleDonutClick = (params: unknown) => {
     const p = params as {
@@ -271,29 +297,41 @@ export function ModernInscriptionsView({
     }
   };
 
+  const isHeroFirstCard =
+    templateMeta.kpiStyle === 'hero-dark' ||
+    templateMeta.kpiStyle === 'hero-emerald' ||
+    isColorblock;
+
   return (
     <div className="space-y-5">
-      {/* Row 1: 4-Column Executive KPI Strip with Male/Female Silhouettes */}
+      {/* Row 1: 4-Column Executive KPI Strip */}
       <section
         aria-label="Indicateurs clés d'identification"
         className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4"
       >
-        {/* Total Inscrits (Couple Silhouette) */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-3">
+        {/* Total Inscrits */}
+        <div
+          data-kpi-index="0"
+          className="oni-kpi-card p-4 flex flex-col justify-between gap-3"
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="text-xs font-semibold text-slate-500">
-                Total Inscrits
+              <div className="text-xs font-semibold oni-muted oni-kpi-label">
+                {texts.overviewKpiTotal.title}
               </div>
               <div
                 data-testid="modern-kpi-total"
-                className="font-display text-2xl font-bold text-[#000863] font-tabular tracking-tight mt-1"
+                className="font-display text-2xl font-bold oni-heading oni-kpi-value font-tabular tracking-tight mt-1"
               >
                 {formatIntegerCount(summary.totals.totalInscrits)}
               </div>
             </div>
             <div
-              className="w-12 h-11 rounded-lg bg-indigo-50 text-[#000863] flex items-center justify-center shrink-0"
+              className={`w-12 h-11 rounded-lg oni-kpi-icon flex items-center justify-center shrink-0 ${
+                isDark
+                  ? 'bg-sky-500/15 text-sky-300'
+                  : 'bg-indigo-50 text-[#000863]'
+              }`}
               aria-hidden="true"
             >
               <CoupleSilhouetteIcon className="w-9 h-8" />
@@ -301,50 +339,88 @@ export function ModernInscriptionsView({
           </div>
 
           <div className="space-y-1">
-            <div className="h-1.5 w-full bg-slate-100 rounded-full overflow-hidden flex">
+            <div className="h-1.5 w-full bg-slate-200/70 oni-kpi-track rounded-full overflow-hidden flex">
               <div
-                className="h-full bg-[#F37321]"
-                style={{ width: `${genderShares.femmePct}%` }}
+                className="h-full"
+                style={{
+                  width: `${genderShares.femmePct}%`,
+                  backgroundColor: isHeroFirstCard
+                    ? '#FBBF24'
+                    : chartColors.femme,
+                }}
               />
               <div
-                className="h-full bg-[#1E73E8]"
-                style={{ width: `${genderShares.hommePct}%` }}
+                className="h-full"
+                style={{
+                  width: `${genderShares.hommePct}%`,
+                  backgroundColor: isHeroFirstCard
+                    ? '#60A5FA'
+                    : chartColors.homme,
+                }}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-600 font-tabular">
-              <span className="inline-flex items-center gap-1">
-                <FemaleSilhouetteIcon className="w-2.5 h-3.5 text-[#F37321]" />
-                {genderShares.femmePct}% Femmes
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <MaleSilhouetteIcon className="w-2.5 h-3.5 text-[#1E73E8]" />
-                {genderShares.hommePct}% Hommes
-              </span>
-            </div>
+            {texts.overviewKpiTotal.subtitle ? (
+              <div className="text-[11px] oni-muted oni-kpi-sub truncate">
+                {texts.overviewKpiTotal.subtitle}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between text-[11px] oni-muted oni-kpi-sub font-tabular">
+                <span className="inline-flex items-center gap-1">
+                  <FemaleSilhouetteIcon
+                    className="w-2.5 h-3.5"
+                    style={{
+                      color: isHeroFirstCard ? '#FCD34D' : chartColors.femme,
+                    }}
+                  />
+                  {genderShares.femmePct}% Femmes
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <MaleSilhouetteIcon
+                    className="w-2.5 h-3.5"
+                    style={{
+                      color: isHeroFirstCard ? '#93C5FD' : chartColors.homme,
+                    }}
+                  />
+                  {genderShares.hommePct}% Hommes
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Femmes Inscrites (Female Silhouette) */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-3">
+        {/* Femmes Inscrites */}
+        <div
+          data-kpi-index="1"
+          className="oni-kpi-card p-4 flex flex-col justify-between gap-3"
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-slate-500">
-                  Femmes Inscrites
+                <span className="text-xs font-semibold oni-muted oni-kpi-label">
+                  {texts.overviewKpiFemme.title}
                 </span>
-                <span className="text-xs font-mono-num text-[#F37321] font-semibold">
+                <span
+                  className="text-xs font-mono-num font-semibold"
+                  style={{
+                    color: isColorblock ? '#FFFFFF' : chartColors.femme,
+                  }}
+                >
                   {genderShares.femmePct}%
                 </span>
               </div>
               <div
                 data-testid="modern-kpi-femme"
-                className="font-display text-2xl font-bold text-[#000863] font-tabular tracking-tight mt-1"
+                className="font-display text-2xl font-bold oni-heading oni-kpi-value font-tabular tracking-tight mt-1"
               >
                 {formatIntegerCount(summary.totals.femme)}
               </div>
             </div>
             <div
-              className="w-11 h-11 rounded-lg bg-orange-50 text-[#F37321] flex items-center justify-center shrink-0"
+              className={`w-11 h-11 rounded-lg oni-kpi-icon flex items-center justify-center shrink-0 ${
+                isDark
+                  ? 'bg-cyan-500/15 text-cyan-300'
+                  : 'bg-orange-50 text-[#F37321]'
+              }`}
               aria-hidden="true"
             >
               <FemaleSilhouetteIcon className="w-6 h-8" />
@@ -352,39 +428,56 @@ export function ModernInscriptionsView({
           </div>
 
           <div className="space-y-1">
-            <div className="h-1.5 w-full bg-orange-50 rounded-full overflow-hidden">
+            <div className="h-1.5 w-full bg-slate-200/70 oni-kpi-track rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#F37321]"
-                style={{ width: `${genderShares.femmePct}%` }}
+                className="h-full"
+                style={{
+                  width: `${genderShares.femmePct}%`,
+                  backgroundColor: isColorblock
+                    ? '#FFFFFF'
+                    : chartColors.femme,
+                }}
               />
             </div>
-            <div className="text-[11px] text-slate-500">
-              Citoyennes enregistrées au registre
+            <div className="text-[11px] oni-muted oni-kpi-sub">
+              {texts.overviewKpiFemme.subtitle || 'Citoyennes enregistrées au registre'}
             </div>
           </div>
         </div>
 
-        {/* Hommes Inscrits (Male Silhouette) */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-3">
+        {/* Hommes Inscrits */}
+        <div
+          data-kpi-index="2"
+          className="oni-kpi-card p-4 flex flex-col justify-between gap-3"
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-slate-500">
-                  Hommes Inscrits
+                <span className="text-xs font-semibold oni-muted oni-kpi-label">
+                  {texts.overviewKpiHomme.title}
                 </span>
-                <span className="text-xs font-mono-num text-[#1E73E8] font-semibold">
+                <span
+                  className="text-xs font-mono-num font-semibold"
+                  style={{
+                    color: isColorblock ? '#FFFFFF' : chartColors.homme,
+                  }}
+                >
                   {genderShares.hommePct}%
                 </span>
               </div>
               <div
                 data-testid="modern-kpi-homme"
-                className="font-display text-2xl font-bold text-[#000863] font-tabular tracking-tight mt-1"
+                className="font-display text-2xl font-bold oni-heading oni-kpi-value font-tabular tracking-tight mt-1"
               >
                 {formatIntegerCount(summary.totals.homme)}
               </div>
             </div>
             <div
-              className="w-11 h-11 rounded-lg bg-blue-50 text-[#1E73E8] flex items-center justify-center shrink-0"
+              className={`w-11 h-11 rounded-lg oni-kpi-icon flex items-center justify-center shrink-0 ${
+                isDark
+                  ? 'bg-violet-500/15 text-violet-300'
+                  : 'bg-blue-50 text-[#1E73E8]'
+              }`}
               aria-hidden="true"
             >
               <MaleSilhouetteIcon className="w-6 h-8" />
@@ -392,39 +485,60 @@ export function ModernInscriptionsView({
           </div>
 
           <div className="space-y-1">
-            <div className="h-1.5 w-full bg-blue-50 rounded-full overflow-hidden">
+            <div className="h-1.5 w-full bg-slate-200/70 oni-kpi-track rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#1E73E8]"
-                style={{ width: `${genderShares.hommePct}%` }}
+                className="h-full"
+                style={{
+                  width: `${genderShares.hommePct}%`,
+                  backgroundColor: isColorblock
+                    ? '#FFFFFF'
+                    : chartColors.homme,
+                }}
               />
             </div>
-            <div className="text-[11px] text-slate-500">
-              Citoyens enregistrés au registre
+            <div className="text-[11px] oni-muted oni-kpi-sub">
+              {texts.overviewKpiHomme.subtitle || 'Citoyens enregistrés au registre'}
             </div>
           </div>
         </div>
 
         {/* Cartes Livrées */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col justify-between gap-3">
+        <div
+          data-kpi-index="3"
+          className="oni-kpi-card p-4 flex flex-col justify-between gap-3"
+        >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-slate-500">
-                  Cartes Livrées
+                <span className="text-xs font-semibold oni-muted oni-kpi-label">
+                  {texts.overviewKpiLivres.title}
                 </span>
-                <span className="text-xs font-mono-num text-[#15803D] font-semibold">
+                <span
+                  className="text-xs font-mono-num font-semibold"
+                  style={{
+                    color: isColorblock
+                      ? '#FFFFFF'
+                      : isDark
+                      ? '#34D399'
+                      : '#15803D',
+                  }}
+                >
                   {summary.totals.pourcentageLivre.toFixed(1)}%
                 </span>
               </div>
               <div
                 data-testid="modern-kpi-livres"
-                className="font-display text-2xl font-bold text-[#000863] font-tabular tracking-tight mt-1"
+                className="font-display text-2xl font-bold oni-heading oni-kpi-value font-tabular tracking-tight mt-1"
               >
                 {formatIntegerCount(summary.totals.totalLivres)}
               </div>
             </div>
             <div
-              className="w-11 h-11 rounded-lg bg-emerald-50 text-[#15803D] flex items-center justify-center shrink-0"
+              className={`w-11 h-11 rounded-lg oni-kpi-icon flex items-center justify-center shrink-0 ${
+                isDark
+                  ? 'bg-emerald-500/15 text-emerald-300'
+                  : 'bg-emerald-50 text-[#15803D]'
+              }`}
               aria-hidden="true"
             >
               <IdCard className="w-6 h-6" />
@@ -432,20 +546,30 @@ export function ModernInscriptionsView({
           </div>
 
           <div className="space-y-1">
-            <div className="h-1.5 w-full bg-emerald-50 rounded-full overflow-hidden">
+            <div className="h-1.5 w-full bg-slate-200/70 oni-kpi-track rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#10B981]"
-                style={{ width: `${Math.min(100, summary.totals.pourcentageLivre)}%` }}
+                className="h-full"
+                style={{
+                  width: `${Math.min(100, summary.totals.pourcentageLivre)}%`,
+                  backgroundColor: isColorblock
+                    ? '#FFFFFF'
+                    : chartColors.delivered,
+                }}
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-500">
-              <span className="font-tabular">
-                Reste : {formatCompactValue(summary.totals.totalNonLivres)}
+            <div className="flex items-center justify-between text-[11px] oni-muted oni-kpi-sub">
+              <span className="font-tabular truncate">
+                {texts.overviewKpiLivres.subtitle ||
+                  `Reste : ${formatCompactValue(summary.totals.totalNonLivres)}`}
               </span>
               <button
                 type="button"
                 onClick={onNavigateLivraison}
-                className="font-semibold text-[#000863] hover:text-[#F37321] cursor-pointer whitespace-nowrap"
+                className={`font-semibold cursor-pointer whitespace-nowrap ${
+                  isColorblock
+                    ? 'text-white underline-offset-2 hover:underline'
+                    : 'oni-heading hover:opacity-80'
+                }`}
               >
                 Détails →
               </button>
@@ -462,41 +586,47 @@ export function ModernInscriptionsView({
               ? `Comparaison des communes — ${selectedDepts[0]}`
               : 'Comparaison par département'
           }
-          className="lg:col-span-8 bg-white border border-slate-200 rounded-xl p-4 flex flex-col"
+          className="lg:col-span-8 oni-card p-4 flex flex-col"
         >
           <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
             <div>
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-display text-base font-bold text-[#000863]">
+                <h2 className="font-display text-base font-bold oni-heading">
                   {isDeptSelected
-                    ? `Dynamique des Inscriptions · ${selectedDepts[0]}`
-                    : 'Dynamique des Inscriptions par Département'}
+                    ? `${texts.overviewHeroBar.title} · ${selectedDepts[0]}`
+                    : texts.overviewHeroBar.title}
                 </h2>
                 {isDeptSelected && (
                   <button
                     type="button"
                     onClick={() => onToggleDept(selectedDepts[0])}
                     data-testid="hero-bar-back-btn"
-                    className="px-2.5 py-0.5 rounded-md bg-slate-100 hover:bg-slate-200 text-[11px] font-semibold text-[#000863] transition-colors cursor-pointer whitespace-nowrap"
+                    className="px-2.5 py-0.5 rounded-md oni-surface-sub hover:opacity-85 text-[11px] font-semibold oni-heading transition-colors cursor-pointer whitespace-nowrap"
                   >
                     ← Tous les départements
                   </button>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-0.5">
+              <div className="flex flex-wrap items-center gap-3 text-xs oni-muted mt-0.5">
                 <span>
                   {isDeptSelected
                     ? `Cliquez sur une barre pour filtrer · ${heroBarItems.length} commune(s)`
-                    : `Cliquez sur un département pour afficher ses communes · ${heroBarItems.length} territoires`}
+                    : `${texts.overviewHeroBar.subtitle} · ${heroBarItems.length} territoires`}
                 </span>
                 {barMode === 'gender' && (
-                  <span className="inline-flex items-center gap-2.5 text-slate-700 font-medium">
+                  <span className="inline-flex items-center gap-2.5 oni-heading font-medium">
                     <span className="inline-flex items-center gap-1">
-                      <FemaleSilhouetteIcon className="w-2.5 h-3.5 text-[#F37321]" />
+                      <FemaleSilhouetteIcon
+                        className="w-2.5 h-3.5"
+                        style={{ color: chartColors.femme }}
+                      />
                       Femmes
                     </span>
                     <span className="inline-flex items-center gap-1">
-                      <MaleSilhouetteIcon className="w-2.5 h-3.5 text-[#1E73E8]" />
+                      <MaleSilhouetteIcon
+                        className="w-2.5 h-3.5"
+                        style={{ color: chartColors.homme }}
+                      />
                       Hommes
                     </span>
                   </span>
@@ -504,14 +634,14 @@ export function ModernInscriptionsView({
               </div>
             </div>
 
-            <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-lg">
+            <div className="flex items-center gap-1 oni-surface-sub p-1 rounded-lg">
               <button
                 type="button"
                 onClick={() => setBarMode('gender')}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   barMode === 'gender'
-                    ? 'bg-white text-[#000863] shadow-xs'
-                    : 'text-slate-600 hover:text-[#000863]'
+                    ? 'oni-theme-primary-bg shadow-xs'
+                    : 'oni-muted hover:opacity-80'
                 }`}
               >
                 Genre (F / H)
@@ -521,8 +651,8 @@ export function ModernInscriptionsView({
                 onClick={() => setBarMode('delivery')}
                 className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
                   barMode === 'delivery'
-                    ? 'bg-white text-[#000863] shadow-xs'
-                    : 'text-slate-600 hover:text-[#000863]'
+                    ? 'oni-theme-primary-bg shadow-xs'
+                    : 'oni-muted hover:opacity-80'
                 }`}
               >
                 Livrées vs Attente
@@ -546,20 +676,22 @@ export function ModernInscriptionsView({
 
         <section
           aria-label="Répartition territoriale"
-          className="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 flex flex-col"
+          className="lg:col-span-4 oni-card p-4 flex flex-col"
         >
           <div className="mb-1.5">
-            <h2 className="font-display text-base font-bold text-[#000863]">
-              {isDeptSelected ? `Communes · ${selectedDepts[0]}` : 'Part par Département'}
+            <h2 className="font-display text-base font-bold oni-heading">
+              {isDeptSelected
+                ? `Communes · ${selectedDepts[0]}`
+                : texts.overviewDonut.title}
             </h2>
-            <p className="text-xs text-slate-500">
-              Sélectionnez un segment ou une ligne pour filtrer
+            <p className="text-xs oni-muted">
+              {texts.overviewDonut.subtitle}
             </p>
           </div>
 
           <div className="relative h-[168px] w-full shrink-0">
             {donutSlices.length === 0 ? (
-              <div className="h-full flex items-center justify-center text-xs text-slate-500">
+              <div className="h-full flex items-center justify-center text-xs oni-muted">
                 Aucune donnée disponible.
               </div>
             ) : (
@@ -571,10 +703,10 @@ export function ModernInscriptionsView({
                   onChartClick={handleDonutClick}
                 />
                 <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-                  <span className="text-[11px] font-semibold text-slate-500">
+                  <span className="text-[11px] font-semibold oni-muted">
                     {isDeptSelected ? selectedDepts[0] : 'National'}
                   </span>
-                  <span className="font-display text-lg font-bold text-[#000863] font-tabular">
+                  <span className="font-display text-lg font-bold oni-heading font-tabular">
                     {formatCompactValue(summary.totals.totalInscrits)}
                   </span>
                 </div>
@@ -584,7 +716,8 @@ export function ModernInscriptionsView({
 
           <div
             data-testid="donut-legend-list"
-            className="mt-2 pt-2 border-t border-slate-100 flex-1 overflow-y-auto oni-scroll max-h-[212px] space-y-0.5 pr-1"
+            className="mt-2 pt-2 border-t flex-1 overflow-y-auto oni-scroll max-h-[212px] space-y-0.5 pr-1"
+            style={{ borderColor: 'var(--oni-border)' }}
           >
             {donutSlices.map((slice) => {
               const pct =
@@ -606,8 +739,8 @@ export function ModernInscriptionsView({
                   }
                   className={`w-full flex items-center justify-between gap-2 px-2 py-1 rounded text-xs cursor-pointer transition-colors ${
                     isSelected
-                      ? 'bg-orange-50 text-[#000863] font-semibold'
-                      : 'hover:bg-slate-50'
+                      ? 'oni-table-row-active oni-heading font-semibold'
+                      : 'oni-table-row'
                   }`}
                 >
                   <span className="flex items-center gap-2 min-w-0">
@@ -616,11 +749,11 @@ export function ModernInscriptionsView({
                       style={{ backgroundColor: slice.color }}
                       aria-hidden="true"
                     />
-                    <span className="truncate font-medium text-slate-700">
+                    <span className="truncate font-medium oni-heading">
                       {slice.name}
                     </span>
                   </span>
-                  <span className="font-mono-num text-[11px] text-slate-600 shrink-0">
+                  <span className="font-mono-num text-[11px] oni-muted shrink-0">
                     {formatCompactValue(slice.value)} · {pct}%
                   </span>
                 </button>
@@ -634,17 +767,17 @@ export function ModernInscriptionsView({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         <section
           aria-label="Carte du monde interactive"
-          className="lg:col-span-5 bg-white border border-slate-200 rounded-xl p-4 flex flex-col"
+          className="lg:col-span-5 oni-card p-4 flex flex-col"
         >
           <div className="flex items-center justify-between gap-2 mb-2">
             <div>
-              <h2 className="font-display text-base font-bold text-[#000863]">
-                Carte Mondiale &amp; Nationale Interactive
+              <h2 className="font-display text-base font-bold oni-heading">
+                {texts.overviewMap.title}
               </h2>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs oni-muted">
                 {visibleBureauCount > 0
-                  ? `${summary.geoPoints.length} commune(s) · ${visibleBureauCount} bureau(x) ONI affichés`
-                  : `Zoomez, déplacez ou cliquez sur une zone · ${summary.geoPoints.length} points`}
+                  ? `${texts.overviewMap.subtitle} · ${summary.geoPoints.length} commune(s) · ${visibleBureauCount} bureau(x)`
+                  : `${texts.overviewMap.subtitle} · ${summary.geoPoints.length} points`}
               </p>
             </div>
           </div>
@@ -664,41 +797,47 @@ export function ModernInscriptionsView({
 
         <section
           aria-label="Tableau comparatif territorial"
-          className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-4 flex flex-col"
+          className="lg:col-span-7 oni-card p-4 flex flex-col"
         >
           <div className="flex items-center justify-between gap-2 mb-3">
             <div>
-              <h2 className="font-display text-base font-bold text-[#000863]">
+              <h2 className="font-display text-base font-bold oni-heading">
                 {isDeptSelected
                   ? `Détail des Communes — ${selectedDepts[0]}`
-                  : 'Classement par Département & Diaspora'}
+                  : texts.overviewTable.title}
               </h2>
-              <p className="text-xs text-slate-500">
-                Cliquez sur une ligne pour filtrer les graphiques
+              <p className="text-xs oni-muted">
+                {texts.overviewTable.subtitle}
               </p>
             </div>
           </div>
 
-          <div className="overflow-auto oni-scroll max-h-[320px] border border-slate-200 rounded-lg">
+          <div className="overflow-auto oni-scroll max-h-[320px] oni-table-wrap">
             <table className="w-full text-left border-collapse">
-              <thead className="bg-slate-50 border-b border-slate-200 sticky top-0 z-10 text-[11px] font-semibold text-slate-600">
+              <thead className="oni-table-head sticky top-0 z-10 text-[11px] font-semibold">
                 <tr>
                   <th className="py-2.5 px-3 whitespace-nowrap">Territoire</th>
                   <th className="py-2.5 px-3 text-right whitespace-nowrap">
                     <span className="inline-flex items-center justify-end gap-1">
-                      <FemaleSilhouetteIcon className="w-2.5 h-3.5 text-[#F37321]" />
+                      <FemaleSilhouetteIcon
+                        className="w-2.5 h-3.5"
+                        style={{ color: chartColors.femme }}
+                      />
                       Femmes
                     </span>
                   </th>
                   <th className="py-2.5 px-3 text-right whitespace-nowrap">
                     <span className="inline-flex items-center justify-end gap-1">
-                      <MaleSilhouetteIcon className="w-2.5 h-3.5 text-[#1E73E8]" />
+                      <MaleSilhouetteIcon
+                        className="w-2.5 h-3.5"
+                        style={{ color: chartColors.homme }}
+                      />
                       Hommes
                     </span>
                   </th>
                   <th className="py-2.5 px-3 text-right whitespace-nowrap">
                     <span className="inline-flex items-center justify-end gap-1">
-                      <CoupleSilhouetteIcon className="w-4 h-3.5 text-[#000863]" />
+                      <CoupleSilhouetteIcon className="w-4 h-3.5 oni-heading" />
                       Total
                     </span>
                   </th>
@@ -707,7 +846,7 @@ export function ModernInscriptionsView({
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100 text-xs">
+              <tbody className="oni-table-divide text-xs">
                 {isDeptSelected
                   ? summary.communes.map((c) => {
                       const rate = computeDeliveryRate(c.totalInscrits, c.totalLivres);
@@ -716,31 +855,34 @@ export function ModernInscriptionsView({
                         <tr
                           key={c.id}
                           onClick={() => onToggleCommune(c.name)}
-                          className={`cursor-pointer transition-colors ${
-                            active ? 'bg-orange-50' : 'hover:bg-slate-50'
+                          className={`cursor-pointer transition-colors oni-table-row ${
+                            active ? 'oni-table-row-active' : ''
                           }`}
                         >
-                          <td className="py-2.5 px-3 font-semibold text-[#000863]">
+                          <td className="py-2.5 px-3 font-semibold oni-heading">
                             {c.name}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-tabular text-slate-700">
+                          <td className="py-2.5 px-3 text-right font-tabular oni-muted">
                             {formatIntegerCount(c.femmeCount)}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-tabular text-slate-700">
+                          <td className="py-2.5 px-3 text-right font-tabular oni-muted">
                             {formatIntegerCount(c.hommeCount)}
                           </td>
-                          <td className="py-2.5 px-3 text-right font-tabular font-bold text-[#000863]">
+                          <td className="py-2.5 px-3 text-right font-tabular font-bold oni-heading">
                             {formatIntegerCount(c.totalInscrits)}
                           </td>
                           <td className="py-2.5 px-3">
                             <div className="flex items-center gap-2">
-                              <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                              <div className="flex-1 h-1.5 bg-slate-200/60 rounded-full overflow-hidden">
                                 <div
-                                  className="h-full bg-[#10B981]"
-                                  style={{ width: `${Math.min(100, rate)}%` }}
+                                  className="h-full"
+                                  style={{
+                                    width: `${Math.min(100, rate)}%`,
+                                    backgroundColor: chartColors.delivered,
+                                  }}
                                 />
                               </div>
-                              <span className="font-mono-num text-[11px] text-slate-700 w-11 text-right">
+                              <span className="font-mono-num text-[11px] oni-heading w-11 text-right">
                                 {rate.toFixed(1)}%
                               </span>
                             </div>
@@ -756,11 +898,11 @@ export function ModernInscriptionsView({
                           <tr
                             key={dept.code}
                             onClick={() => onToggleDept(dept.code)}
-                            className={`cursor-pointer transition-colors ${
-                              active ? 'bg-orange-50' : 'hover:bg-slate-50'
+                            className={`cursor-pointer transition-colors oni-table-row ${
+                              active ? 'oni-table-row-active' : ''
                             }`}
                           >
-                            <td className="py-2.5 px-3 font-semibold text-[#000863] flex items-center gap-2">
+                            <td className="py-2.5 px-3 font-semibold oni-heading flex items-center gap-2">
                               <span
                                 className="w-2.5 h-2.5 rounded-xs shrink-0"
                                 style={{ backgroundColor: dept.colorDonut }}
@@ -768,26 +910,27 @@ export function ModernInscriptionsView({
                               />
                               <span>{dept.label}</span>
                             </td>
-                            <td className="py-2.5 px-3 text-right font-tabular text-slate-700">
+                            <td className="py-2.5 px-3 text-right font-tabular oni-muted">
                               {formatIntegerCount(dept.femme)}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-tabular text-slate-700">
+                            <td className="py-2.5 px-3 text-right font-tabular oni-muted">
                               {formatIntegerCount(dept.homme)}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-tabular font-bold text-[#000863]">
+                            <td className="py-2.5 px-3 text-right font-tabular font-bold oni-heading">
                               {formatIntegerCount(dept.totalInscrits)}
                             </td>
                             <td className="py-2.5 px-3">
                               <div className="flex items-center gap-2">
-                                <div className="flex-1 h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                                <div className="flex-1 h-1.5 bg-slate-200/60 rounded-full overflow-hidden">
                                   <div
-                                    className="h-full bg-[#10B981]"
+                                    className="h-full"
                                     style={{
                                       width: `${Math.min(100, dept.pourcentageLivre)}%`,
+                                      backgroundColor: chartColors.delivered,
                                     }}
                                   />
                                 </div>
-                                <span className="font-mono-num text-[11px] text-slate-700 w-11 text-right">
+                                <span className="font-mono-num text-[11px] oni-heading w-11 text-right">
                                   {dept.pourcentageLivre.toFixed(1)}%
                                 </span>
                               </div>

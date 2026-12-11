@@ -18,11 +18,20 @@ export async function verifyPassword(
     return false;
   }
   const [salt, expectedHex] = storedHash.split(':');
-  if (!salt || !expectedHex) {
+  if (
+    !salt ||
+    !expectedHex ||
+    !/^[0-9a-f]+$/i.test(salt) ||
+    !/^[0-9a-f]+$/i.test(expectedHex) ||
+    expectedHex.length !== KEY_LEN * 2
+  ) {
     return false;
   }
   const expectedBuf = Buffer.from(expectedHex, 'hex');
-  const actualBuf = (await scryptAsync(password, salt, expectedBuf.length)) as Buffer;
+  if (expectedBuf.length !== KEY_LEN) {
+    return false;
+  }
+  const actualBuf = (await scryptAsync(password, salt, KEY_LEN)) as Buffer;
   if (expectedBuf.length !== actualBuf.length) {
     return false;
   }

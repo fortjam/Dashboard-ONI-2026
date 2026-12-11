@@ -41,6 +41,78 @@ function parseCsvLine(line: string, delimiter: string): string[] {
   return cells;
 }
 
+const KNOWN_HEADER_TOKENS = new Set([
+  'RESIDENCE_DEPARTMENT',
+  'RESIDENCE_DEPARTEMENT',
+  'RESIDENCE_COMMUNE',
+  'QTY',
+  'QUANTITE',
+  'QUANTITY',
+  'COD_DEPARTEMENT',
+  'CODE_DEPARTEMENT',
+  'COD_COMMUNE',
+  'CODE_COMMUNE',
+  'COMMUNE',
+  'DEPARTEMENT',
+  'DEPARTMENT',
+  'FEMME',
+  'FEMMES',
+  'HOMME',
+  'HOMMES',
+  'TOTAL',
+  'BUREAU',
+  'ID_BUREAU',
+  'ADRESSE',
+  'TELEPHONE',
+  'LATITUDE',
+  'LONGITUDE',
+  'LATITUDE_Y',
+  'LONGITUDE_X',
+  'TRANCHER_AGE',
+  'TRANCHE_AGE',
+  'TRANCHE_D_AGE',
+  'SEXE',
+  'GENRE',
+  'AGE_GROUP',
+]);
+
+function normalizeCandidateToken(raw: unknown): string {
+  return String(raw ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function selectHeaderRowIndex(candidateRows: string[][]): number {
+  const limit = Math.min(candidateRows.length, 6);
+  let bestIdx = 0;
+  let bestScore = -1;
+
+  for (let i = 0; i < limit; i++) {
+    const row = candidateRows[i];
+    const nonEmptyCount = row.filter((c) => c.trim() !== '').length;
+    if (nonEmptyCount === 0) continue;
+
+    let knownMatches = 0;
+    for (const cell of row) {
+      const token = normalizeCandidateToken(cell);
+      if (token && KNOWN_HEADER_TOKENS.has(token)) {
+        knownMatches++;
+      }
+    }
+
+    const score = knownMatches * 100 + (nonEmptyCount >= 2 ? 10 : 0);
+    if (score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+
+  return bestIdx;
+}
+
 export function parseCsvBuffer(buffer: Buffer): Record<string, unknown>[] {
   let text = buffer.toString('utf8');
   if (text.charCodeAt(0) === 0xfeff) {
@@ -58,19 +130,28 @@ export function parseCsvBuffer(buffer: Buffer): Record<string, unknown>[] {
     throw new Error(`Le fichier dépasse la limite autorisée de ${MAX_IMPORT_ROWS} lignes.`);
   }
 
-  const delimiter = detectCsvDelimiter(lines[0]);
-  const headers = parseCsvLine(lines[0], delimiter);
+  const delimiter = detectCsvDelimiter(lines.slice(0, Math.min(5, lines.length)).join('\n'));
+  const parsedLines = lines.map((line) => parseCsvLine(line, delimiter));
+  const headerIdx = selectHeaderRowIndex(parsedLines);
+  const headers = parsedLines[headerIdx];
   const rows: Record<string, unknown>[] = [];
 
-  for (let i = 1; i < lines.length; i++) {
-    const values = parseCsvLine(lines[i], delimiter);
+  for (let i = headerIdx + 1; i < parsedLines.length; i++) {
+    const values = parsedLines[i];
     const obj: Record<string, unknown> = {};
+    let hasValue = false;
     headers.forEach((h, colIdx) => {
       if (h) {
-        obj[h] = values[colIdx] ?? '';
+        const val = values[colIdx] ?? '';
+        if (String(val).trim() !== '') {
+          hasValue = true;
+        }
+        obj[h] = val;
       }
     });
-    rows.push(obj);
+    if (hasValue) {
+      rows.push(obj);
+    }
   }
 
   return rows;
@@ -123,27 +204,50 @@ export async function extractSheetRowsFromBuffer(
     throw new Error('Le classeur Excel ne contient aucune feuille.');
   }
 
-  const headers: string[] = [];
-  const rows: Record<string, unknown>[] = [];
+  const rawRows: unknown[][] = [];
 
-  worksheet.eachRow({ includeEmpty: false }, (row, rowNumber) => {
-    if (rowNumber === 1) {
-      row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
-        headers[colNumber] = String(unwrapExcelCellValue(cell.value) ?? '').trim();
-      });
-      return;
+  worksheet.eachRow({ includeEmpty: false }, (row) => {
+    if (rawRows.length > MAX_IMPORT_ROWS + 10) {
+      throw new Error(`Le fichier dépasse la limite autorisée de ${MAX_IMPORT_ROWS} lignes.`);
     }
+    const vals: unknown[] = [];
+    let maxCol = 0;
+    row.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+      vals[colNumber] = unwrapExcelCellValue(cell.value);
+      if (colNumber > maxCol) maxCol = colNumber;
+    });
+    if (maxCol > 0) {
+      rawRows.push(vals);
+    }
+  });
 
+  if (rawRows.length < 2) {
+    return [];
+  }
+
+  const candidatePreview = rawRows
+    .slice(0, 6)
+    .map((r) => r.slice(1).map((v) => String(v ?? '').trim()));
+  const headerIdx = selectHeaderRowIndex(candidatePreview);
+  const headerRaw = rawRows[headerIdx];
+  const headers: string[] = [];
+  for (let col = 1; col < headerRaw.length; col++) {
+    headers[col] = String(headerRaw[col] ?? '').trim();
+  }
+
+  const rows: Record<string, unknown>[] = [];
+  for (let r = headerIdx + 1; r < rawRows.length; r++) {
     if (rows.length >= MAX_IMPORT_ROWS) {
       throw new Error(`Le fichier dépasse la limite autorisée de ${MAX_IMPORT_ROWS} lignes.`);
     }
-
+    const rawRow = rawRows[r];
     const obj: Record<string, unknown> = {};
     let hasAnyValue = false;
+
     for (let col = 1; col < headers.length; col++) {
       const header = headers[col];
       if (!header) continue;
-      const cellVal = unwrapExcelCellValue(row.getCell(col).value);
+      const cellVal = rawRow[col] ?? '';
       if (String(cellVal ?? '').trim() !== '') {
         hasAnyValue = true;
       }
@@ -153,13 +257,20 @@ export async function extractSheetRowsFromBuffer(
     if (hasAnyValue) {
       rows.push(obj);
     }
-  });
+  }
 
   return rows;
 }
 
+export type TemplateWorkbookType =
+  | 'livraisons'
+  | 'inscriptions'
+  | 'bureaus'
+  | 'inscriptions-age-sexe'
+  | 'livraisons-age-sexe';
+
 export async function buildTemplateWorkbook(
-  type: 'livraisons' | 'inscriptions' | 'bureaus'
+  type: TemplateWorkbookType
 ): Promise<Buffer> {
   const workbook = new ExcelJS.Workbook();
   const sheetName =
@@ -167,6 +278,10 @@ export async function buildTemplateWorkbook(
       ? 'Livraisons'
       : type === 'inscriptions'
       ? 'Inscriptions'
+      : type === 'inscriptions-age-sexe'
+      ? 'Inscriptions_Age_Sexe'
+      : type === 'livraisons-age-sexe'
+      ? 'Livraisons_Age_Sexe'
       : 'Reseau_Bureaux';
   const sheet = workbook.addWorksheet(sheetName);
 
@@ -188,6 +303,34 @@ export async function buildTemplateWorkbook(
     sheet.addRow(['01', '0101', 'PORT-AU-PRINCE', 'OUEST', 189400, 170600, 360000]);
     sheet.addRow(['01', '0102', 'PETION-VILLE', 'OUEST', 196500, 185200, 381700]);
     sheet.addRow(['05', '0501', 'GONAIVES', 'ARTIBONITE', 107584, 89445, 197029]);
+  } else if (type === 'inscriptions-age-sexe') {
+    sheet.addRow(['trancher_age', 'sexe', 'quantite']);
+    sheet.addRow(['18-24', 'Femme', 765000]);
+    sheet.addRow(['18-24', 'Homme', 718500]);
+    sheet.addRow(['25-34', 'Femme', 974000]);
+    sheet.addRow(['25-34', 'Homme', 914500]);
+    sheet.addRow(['35-44', 'Femme', 730000]);
+    sheet.addRow(['35-44', 'Homme', 686000]);
+    sheet.addRow(['45-54', 'Femme', 521000]);
+    sheet.addRow(['45-54', 'Homme', 490000]);
+    sheet.addRow(['55-64', 'Femme', 312000]);
+    sheet.addRow(['55-64', 'Homme', 294000]);
+    sheet.addRow(['65+', 'Femme', 174451]);
+    sheet.addRow(['65+', 'Homme', 163163]);
+  } else if (type === 'livraisons-age-sexe') {
+    sheet.addRow(['trancher_age', 'sexe', 'quantite']);
+    sheet.addRow(['18-24', 'Femme', 673200]);
+    sheet.addRow(['18-24', 'Homme', 625100]);
+    sheet.addRow(['25-34', 'Femme', 876600]);
+    sheet.addRow(['25-34', 'Homme', 813900]);
+    sheet.addRow(['35-44', 'Femme', 664300]);
+    sheet.addRow(['35-44', 'Homme', 620800]);
+    sheet.addRow(['45-54', 'Femme', 474100]);
+    sheet.addRow(['45-54', 'Homme', 445900]);
+    sheet.addRow(['55-64', 'Femme', 283900]);
+    sheet.addRow(['55-64', 'Homme', 267500]);
+    sheet.addRow(['65+', 'Femme', 156706]);
+    sheet.addRow(['65+', 'Homme', 150551]);
   } else {
     sheet.addRow([
       'LONGITUDE X',
@@ -270,9 +413,9 @@ export async function buildTemplateWorkbook(
     pattern: 'solid',
     fgColor: {
       argb:
-        type === 'livraisons'
+        type === 'livraisons' || type === 'livraisons-age-sexe'
           ? 'FF548235'
-          : type === 'inscriptions'
+          : type === 'inscriptions' || type === 'inscriptions-age-sexe'
           ? 'FF000863'
           : 'FF475569',
     },

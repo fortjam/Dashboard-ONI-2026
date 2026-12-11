@@ -26,6 +26,7 @@ interface ModernSidebarProps {
   activeView: ModernActiveView;
   onSelectView: (view: ModernActiveView) => void;
   design: SiteDesignConfig;
+  sidebarIsDark?: boolean;
   customPages: CustomPageDto[];
   departements: DepartementDto[];
   selectedDepts: string[];
@@ -49,6 +50,7 @@ export function ModernSidebar({
   activeView,
   onSelectView,
   design,
+  sidebarIsDark = true,
   customPages,
   departements,
   selectedDepts,
@@ -99,6 +101,7 @@ export function ModernSidebar({
   const navItems: Array<{
     id: ModernActiveView;
     label: string;
+    subtitle?: string;
     icon: React.ReactNode;
     meta?: string;
   }> = [
@@ -107,6 +110,7 @@ export function ModernSidebar({
           {
             id: 'inscriptions' as const,
             label: design.builtinMenuLabels.inscriptions,
+            subtitle: design.builtinMenuSubtitles.inscriptions,
             icon: <LayoutGrid className="w-4 h-4 shrink-0" />,
           },
         ]
@@ -116,6 +120,7 @@ export function ModernSidebar({
           {
             id: 'livraison' as const,
             label: design.builtinMenuLabels.livraison,
+            subtitle: design.builtinMenuSubtitles.livraison,
             icon: <PackageCheck className="w-4 h-4 shrink-0" />,
           },
         ]
@@ -125,6 +130,7 @@ export function ModernSidebar({
           {
             id: 'bureaus' as const,
             label: design.builtinMenuLabels.bureaus,
+            subtitle: design.builtinMenuSubtitles.bureaus,
             icon: <Building2 className="w-4 h-4 shrink-0" />,
             meta: String(bureausCount),
           },
@@ -133,13 +139,15 @@ export function ModernSidebar({
     ...visibleCustomPages.map((page) => ({
       id: `page:${page.slug}` as const,
       label: page.menuLabel,
+      subtitle: page.subtitle,
       icon: <CustomMenuIconGlyph icon={page.icon} className="w-4 h-4 shrink-0" />,
     })),
     ...(isAuthenticated
       ? [
           {
             id: 'admin' as const,
-            label: 'Administration',
+            label: design.sectionTexts.menuAdmin.title,
+            subtitle: design.sectionTexts.menuAdmin.subtitle,
             icon: <Shield className="w-4 h-4 shrink-0" />,
           },
         ]
@@ -154,10 +162,21 @@ export function ModernSidebar({
     ? activeDept.label
     : `Tous les départements (${departements.length})`;
 
+  const scrollClass = sidebarIsDark ? 'oni-scroll-dark' : 'oni-scroll';
+  const inactiveNavClass = sidebarIsDark
+    ? 'text-slate-200 hover:bg-white/10 hover:text-white'
+    : 'text-slate-700 hover:bg-slate-200/70 hover:text-slate-900';
+
   const sidebarBody = (
-    <div className="flex flex-col h-full oni-theme-sidebar text-white select-none">
+    <div
+      className="flex flex-col h-full oni-theme-sidebar select-none"
+      style={{ color: 'var(--oni-sidebar-text)' }}
+    >
       {/* Brand Header */}
-      <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/10">
+      <div
+        className="flex items-center justify-between gap-3 px-4 py-4 border-b"
+        style={{ borderColor: 'var(--oni-sidebar-border)' }}
+      >
         <button
           type="button"
           onClick={() => {
@@ -168,10 +187,16 @@ export function ModernSidebar({
         >
           <OniLogo className="w-10 h-10 shrink-0" />
           <div className="min-w-0">
-            <div className="font-display text-sm font-bold tracking-tight text-white truncate">
+            <div
+              className="font-display text-sm font-bold tracking-tight truncate"
+              style={{ color: 'var(--oni-sidebar-text)' }}
+            >
               {design.appTitle}
             </div>
-            <div className="text-[11px] text-slate-300 truncate">
+            <div
+              className="text-[11px] truncate"
+              style={{ color: 'var(--oni-sidebar-muted)' }}
+            >
               {design.appSubtitle}
             </div>
           </div>
@@ -180,7 +205,11 @@ export function ModernSidebar({
           type="button"
           onClick={onCloseMobile}
           aria-label="Fermer le menu"
-          className="lg:hidden p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 cursor-pointer"
+          className={`lg:hidden p-1.5 rounded-lg cursor-pointer ${
+            sidebarIsDark
+              ? 'text-slate-300 hover:text-white hover:bg-white/10'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/70'
+          }`}
         >
           <X className="w-4 h-4" />
         </button>
@@ -189,7 +218,8 @@ export function ModernSidebar({
       {/* Primary Navigation */}
       <nav
         aria-label="Navigation principale"
-        className="px-3 py-3 space-y-1 border-b border-white/10 max-h-[260px] overflow-y-auto oni-scroll-dark"
+        className={`px-3 py-3 space-y-1 border-b max-h-[290px] overflow-y-auto ${scrollClass}`}
+        style={{ borderColor: 'var(--oni-sidebar-border)' }}
       >
         {navItems.map((item) => {
           const active = activeView === item.id;
@@ -197,24 +227,40 @@ export function ModernSidebar({
             <button
               key={item.id}
               type="button"
+              aria-label={item.label}
               onClick={() => {
                 onSelectView(item.id);
                 onCloseMobile();
               }}
-              className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                active
-                  ? 'oni-theme-accent-bg text-white'
-                  : 'text-slate-200 hover:bg-white/10 hover:text-white'
+              className={`w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg text-left transition-colors cursor-pointer ${
+                active ? 'oni-theme-accent-bg text-white shadow-xs' : inactiveNavClass
               }`}
             >
-              <span className="flex items-center gap-2.5 truncate">
+              <span className="flex items-center gap-2.5 min-w-0 flex-1">
                 {item.icon}
-                <span className="truncate">{item.label}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-semibold truncate">
+                    {item.label}
+                  </span>
+                  {item.subtitle && (
+                    <span
+                      className={`block text-[10px] font-normal truncate leading-tight ${
+                        active ? 'text-white/85' : 'opacity-75'
+                      }`}
+                    >
+                      {item.subtitle}
+                    </span>
+                  )}
+                </span>
               </span>
               {item.meta && (
                 <span
-                  className={`text-[11px] font-mono-num ${
-                    active ? 'text-white/90' : 'text-slate-400'
+                  className={`text-[11px] font-mono-num shrink-0 ${
+                    active
+                      ? 'text-white/90'
+                      : sidebarIsDark
+                      ? 'text-slate-400'
+                      : 'text-slate-500'
                   }`}
                 >
                   {item.meta}
@@ -228,8 +274,11 @@ export function ModernSidebar({
       {/* Territory Filters */}
       <div className="flex-1 flex flex-col min-h-0 px-3 py-3 space-y-3">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-semibold text-slate-300">
-            Filtres Territoriaux
+          <span
+            className="text-xs font-semibold truncate"
+            style={{ color: 'var(--oni-sidebar-muted)' }}
+          >
+            {design.sectionTexts.sidebarFilters.title}
           </span>
           {hasFilters && (
             <button
@@ -247,9 +296,10 @@ export function ModernSidebar({
         <div className="space-y-1 relative" ref={deptMenuRef}>
           <label
             htmlFor="modern-dept-select"
-            className="block text-[11px] font-medium text-slate-400"
+            className="block text-[11px] font-medium truncate"
+            style={{ color: 'var(--oni-sidebar-muted)' }}
           >
-            Département / Diaspora
+            {design.sectionTexts.sidebarFilters.subtitle || 'Département / Diaspora'}
           </label>
           <button
             id="modern-dept-select"
@@ -258,13 +308,19 @@ export function ModernSidebar({
             aria-expanded={deptMenuOpen}
             onClick={() => setDeptMenuOpen((prev) => !prev)}
             data-testid="dept-dropdown-trigger"
-            className="w-full flex items-center justify-between gap-2 bg-black/25 border border-white/15 rounded-lg px-2.5 py-2 text-xs text-white focus:outline-none focus:border-[var(--oni-accent)] cursor-pointer text-left"
+            className="w-full flex items-center justify-between gap-2 border rounded-lg px-2.5 py-2 text-xs focus:outline-none focus:border-[var(--oni-accent)] cursor-pointer text-left"
+            style={{
+              backgroundColor: 'var(--oni-sidebar-input-bg)',
+              borderColor: 'var(--oni-sidebar-border)',
+              color: 'var(--oni-sidebar-text)',
+            }}
           >
             <span className="truncate">{activeDeptLabel}</span>
             <ChevronDown
-              className={`w-3.5 h-3.5 text-slate-300 shrink-0 transition-transform ${
+              className={`w-3.5 h-3.5 shrink-0 transition-transform ${
                 deptMenuOpen ? 'rotate-180' : ''
               }`}
+              style={{ color: 'var(--oni-sidebar-muted)' }}
               aria-hidden="true"
             />
           </button>
@@ -274,7 +330,8 @@ export function ModernSidebar({
               role="listbox"
               aria-label="Département / Diaspora"
               data-testid="dept-dropdown-menu"
-              className="absolute left-0 right-0 top-full mt-1 z-40 oni-theme-sidebar border border-white/20 rounded-lg shadow-2xl max-h-64 overflow-y-auto oni-scroll-dark py-1"
+              className={`absolute left-0 right-0 top-full mt-1 z-40 oni-theme-sidebar border rounded-lg shadow-2xl max-h-64 overflow-y-auto ${scrollClass} py-1`}
+              style={{ borderColor: 'var(--oni-sidebar-border)' }}
             >
               <button
                 type="button"
@@ -287,7 +344,7 @@ export function ModernSidebar({
                 className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs text-left cursor-pointer transition-colors ${
                   selectedDepts.length === 0
                     ? 'oni-theme-accent-bg text-white font-semibold'
-                    : 'text-slate-100 hover:bg-white/10'
+                    : inactiveNavClass
                 }`}
               >
                 <span className="truncate">
@@ -312,7 +369,7 @@ export function ModernSidebar({
                     className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-xs text-left cursor-pointer transition-colors ${
                       isSelected
                         ? 'oni-theme-accent-bg text-white font-semibold'
-                        : 'text-slate-100 hover:bg-white/10'
+                        : inactiveNavClass
                     }`}
                   >
                     <span className="truncate">{d.label}</span>
@@ -329,14 +386,17 @@ export function ModernSidebar({
         {/* Commune Multi-Select */}
         <div className="flex-1 flex flex-col min-h-0 space-y-2">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-slate-400">
+            <span
+              className="text-[11px] font-medium"
+              style={{ color: 'var(--oni-sidebar-muted)' }}
+            >
               Communes ({filteredCommunes.length})
             </span>
             {selectedCommunes.length > 0 && (
               <button
                 type="button"
                 onClick={onClearCommunes}
-                className="text-[11px] font-semibold text-[#38BDF8] hover:underline cursor-pointer"
+                className="text-[11px] font-semibold text-[var(--oni-accent)] hover:underline cursor-pointer"
               >
                 Effacer ({selectedCommunes.length})
               </button>
@@ -344,20 +404,31 @@ export function ModernSidebar({
           </div>
 
           <div className="relative">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search
+              className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none"
+              style={{ color: 'var(--oni-sidebar-muted)' }}
+            />
             <input
               type="text"
               value={communeSearch}
               onChange={(e) => onCommuneSearchChange(e.target.value)}
               placeholder="Rechercher une commune..."
               aria-label="Rechercher une commune"
-              className="w-full bg-black/25 border border-white/15 rounded-lg pl-8 pr-3 py-1.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-[#F37321]"
+              className="w-full border rounded-lg pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-[var(--oni-accent)]"
+              style={{
+                backgroundColor: 'var(--oni-sidebar-input-bg)',
+                borderColor: 'var(--oni-sidebar-border)',
+                color: 'var(--oni-sidebar-text)',
+              }}
             />
           </div>
 
-          <div className="flex-1 overflow-y-auto oni-scroll-dark space-y-0.5 pr-1">
+          <div className={`flex-1 overflow-y-auto ${scrollClass} space-y-0.5 pr-1`}>
             {filteredCommunes.length === 0 ? (
-              <div className="text-xs text-slate-400 py-4 text-center">
+              <div
+                className="text-xs py-4 text-center"
+                style={{ color: 'var(--oni-sidebar-muted)' }}
+              >
                 Aucune commune trouvée.
               </div>
             ) : (
@@ -368,15 +439,19 @@ export function ModernSidebar({
                     key={c.id}
                     className={`flex items-center gap-2 px-2 py-1.5 rounded-md text-xs cursor-pointer transition-colors ${
                       checked
-                        ? 'bg-[#1E73E8]/30 text-white font-semibold'
-                        : 'text-slate-300 hover:bg-white/10 hover:text-white'
+                        ? sidebarIsDark
+                          ? 'bg-white/15 text-white font-semibold'
+                          : 'bg-slate-200/80 text-slate-900 font-semibold'
+                        : sidebarIsDark
+                        ? 'text-slate-300 hover:bg-white/10 hover:text-white'
+                        : 'text-slate-700 hover:bg-slate-200/60 hover:text-slate-900'
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => onToggleCommune(c.name)}
-                      className="w-3.5 h-3.5 rounded accent-[#F37321] cursor-pointer shrink-0"
+                      className="w-3.5 h-3.5 rounded accent-[var(--oni-accent)] cursor-pointer shrink-0"
                     />
                     <span className="truncate">{c.name}</span>
                   </label>
@@ -388,7 +463,10 @@ export function ModernSidebar({
       </div>
 
       {/* Footer Admin CTA */}
-      <div className="p-3 border-t border-white/10">
+      <div
+        className="p-3 border-t"
+        style={{ borderColor: 'var(--oni-sidebar-border)' }}
+      >
         <button
           type="button"
           onClick={() => {
@@ -400,10 +478,18 @@ export function ModernSidebar({
             }
           }}
           data-testid="sidebar-admin-btn"
-          className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-white/10 hover:bg-white/15 border border-white/15 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+          className={`w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+            sidebarIsDark
+              ? 'bg-white/10 hover:bg-white/15 border-white/15 text-white'
+              : 'bg-white hover:bg-slate-100 border-slate-300 text-slate-900 shadow-2xs'
+          }`}
         >
           <Shield className="w-3.5 h-3.5 text-[var(--oni-accent)] shrink-0" />
-          <span>{isAuthenticated ? 'Administration' : 'Connexion Admin'}</span>
+          <span>
+            {isAuthenticated
+              ? design.sectionTexts.menuAdmin.title
+              : 'Connexion Admin'}
+          </span>
         </button>
       </div>
     </div>
@@ -412,7 +498,10 @@ export function ModernSidebar({
   return (
     <>
       {/* Desktop Sticky Sidebar */}
-      <aside className="hidden lg:block w-[264px] shrink-0 sticky top-0 h-screen border-r border-slate-200">
+      <aside
+        className="hidden lg:block w-[264px] shrink-0 sticky top-0 h-screen border-r"
+        style={{ borderColor: 'var(--oni-sidebar-border)' }}
+      >
         {sidebarBody}
       </aside>
 
