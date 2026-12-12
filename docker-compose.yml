@@ -16,6 +16,22 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+  
+  pgadmin:
+    image: dpage/pgadmin4:latest
+    container_name: oni-pgadmin
+    restart: unless-stopped
+    environment:
+      PGADMIN_DEFAULT_EMAIL: oni@oni.gouv.ht
+      PGADMIN_DEFAULT_PASSWORD: "Oni1234"
+    ports:
+      - "127.0.0.1:5050:80"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 
   app:
     build:
@@ -50,3 +66,4 @@ services:
 
 volumes:
   oni_pg_data:
+  pgadmin_data:
